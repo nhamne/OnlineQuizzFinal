@@ -16,6 +16,8 @@ const ACTION_LABELS = {
   admin_user_deleted: "Xóa tài khoản người dùng",
   report_resolved: "Xử lý báo cáo hệ thống",
   rate_limit_exceeded: "Chặn vượt giới hạn tần suất (Brute-force / DDoS)",
+  account_login_locked: "Khóa tạm tài khoản (Sai mật khẩu nhiều lần)",
+  captcha_failed: "Chặn nghi vấn Bot (CAPTCHA thất bại)",
   waf_blocked: "WAF chặn yêu cầu độc hại (SQLi / XSS)",
 };
 

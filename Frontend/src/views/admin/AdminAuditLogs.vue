@@ -207,6 +207,8 @@ const actionOptions = [
   { key: 'admin_user_status_changed', name: 'Khóa / Mở tài khoản' },
   { key: 'password_changed', name: 'Đổi mật khẩu' },
   { key: 'rate_limit_exceeded', name: 'Chặn Brute-force / DDoS' },
+  { key: 'account_login_locked', name: 'Khóa tạm theo Email' },
+  { key: 'captcha_failed', name: 'Chặn Bot (CAPTCHA)' },
   { key: 'waf_blocked', name: 'WAF chặn SQLi / XSS' },
 ]
 

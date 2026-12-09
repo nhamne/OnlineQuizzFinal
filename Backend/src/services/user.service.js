@@ -6,6 +6,7 @@ const ApiError = require("../helpers/apiError");
 const { validatePasswordByRole } = require("../helpers/passwordPolicy");
 const { detectImageMime } = require("../helpers/fileSignature");
 const {
+  setPasswordCompliance,
   buildUserSecurityMeta,
   assertPasswordNotReused,
   recordPasswordHistoryTx,
@@ -161,6 +162,7 @@ const changePassword = async (userId, currentPassword, newPassword) => {
     });
   });
 
+  setPasswordCompliance(id, false, []);
   return { message: "Đổi mật khẩu thành công!", email: user.email, role: user.role };
 };
 

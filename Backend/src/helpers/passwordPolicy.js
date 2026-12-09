@@ -1,14 +1,19 @@
 const ApiError = require("./apiError");
 
-const validateStrongAdminPassword = (password) => {
+const getPasswordPolicyIssues = (password, role = "student") => {
   const pwd = String(password || "");
+  const minLen = role === "admin" ? 12 : 8;
   const errors = [];
-  if (pwd.length < 12) errors.push("ít nhất 12 ký tự");
+  if (pwd.length < minLen) errors.push(`ít nhất ${minLen} ký tự`);
   if (!/[A-Z]/.test(pwd)) errors.push("chữ in hoa");
   if (!/[a-z]/.test(pwd)) errors.push("chữ thường");
   if (!/\d/.test(pwd)) errors.push("chữ số");
   if (!/[^A-Za-z0-9]/.test(pwd)) errors.push("ký tự đặc biệt");
+  return errors;
+};
 
+const validateStrongAdminPassword = (password) => {
+  const errors = getPasswordPolicyIssues(password, "admin");
   if (errors.length > 0) {
     throw new ApiError(
       400,
@@ -18,12 +23,7 @@ const validateStrongAdminPassword = (password) => {
 };
 
 const validateUserPassword = (password) => {
-  const pwd = String(password || "");
-  const errors = [];
-  if (pwd.length < 8) errors.push("ít nhất 8 ký tự");
-  if (!/[A-Za-z]/.test(pwd)) errors.push("chữ cái");
-  if (!/\d/.test(pwd)) errors.push("chữ số");
-
+  const errors = getPasswordPolicyIssues(password, "student");
   if (errors.length > 0) {
     throw new ApiError(
       400,
@@ -40,6 +40,7 @@ const validatePasswordByRole = (password, role = "student") => {
 };
 
 module.exports = {
+  getPasswordPolicyIssues,
   validateStrongAdminPassword,
   validateUserPassword,
   validatePasswordByRole,

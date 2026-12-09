@@ -137,7 +137,7 @@
         </button>
         <button
           type="button"
-          class="flex items-center gap-2 py-2.5 px-5 rounded-xl font-medium transition-all duration-200 cursor-pointer"
+          class="relative flex items-center gap-2 py-2.5 px-5 rounded-xl font-medium transition-all duration-200 cursor-pointer"
           :class="
             activeTab === 'security'
               ? 'bg-primary text-white shadow-md'
@@ -147,6 +147,11 @@
         >
           <Icon name="shield-quarter" size="20" />
           <span>Bảo mật</span>
+          <span
+            v-if="hasWeakPassword || hasExpiredAdminPassword"
+            class="w-2.5 h-2.5 rounded-full bg-red-500 ring-2 ring-white animate-pulse"
+            title="Có khuyến nghị bảo mật mật khẩu cần chú ý"
+          ></span>
         </button>
       </div>
 
@@ -199,8 +204,35 @@
             <Icon name="shield-quarter" size="24" />
             <span>Đổi mật khẩu</span>
           </div>
-          <p v-if="role === 'admin'" class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2 mt-3">
-            Chính sách tài khoản quản trị: mật khẩu mới tối thiểu 12 ký tự, gồm chữ in hoa, chữ thường, chữ số và ký tự đặc biệt.
+
+          <!-- Gợi ý đổi mật khẩu cho các tài khoản cũ chưa đạt quy chuẩn mật khẩu mạnh -->
+          <div
+            v-if="hasWeakPassword"
+            class="mt-4 p-4 rounded-2xl bg-red-50 border border-red-200 flex items-start gap-3"
+          >
+            <div class="w-9 h-9 rounded-xl bg-red-100 text-red-600 flex items-center justify-center shrink-0 mt-0.5">
+              <Icon name="warning" size="20" />
+            </div>
+            <div class="min-w-0">
+              <div class="text-sm font-bold text-red-800">
+                Gợi ý đổi mật khẩu theo quy chuẩn bảo mật mới
+              </div>
+              <p class="text-xs sm:text-sm text-red-700 mt-1 leading-relaxed">
+                Mật khẩu hiện tại của tài khoản chưa đáp ứng quy chuẩn mật khẩu mạnh mới<span
+                  v-if="weakPasswordIssues.length > 0"
+                >
+                  (đang thiếu: <strong>{{ weakPasswordIssues.join(', ') }}</strong>)</span
+                >. Vui lòng đổi sang mật khẩu mới ở bên dưới để tăng cường bảo vệ tài khoản của bạn.
+              </p>
+            </div>
+          </div>
+
+          <p class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2 mt-3">
+            {{
+              role === 'admin'
+                ? 'Chính sách tài khoản quản trị: mật khẩu mới tối thiểu 12 ký tự, gồm chữ in hoa, chữ thường, chữ số và ký tự đặc biệt.'
+                : 'Chính sách mật khẩu: tối thiểu 8 ký tự, gồm chữ in hoa, chữ thường, chữ số và ký tự đặc biệt.'
+            }}
           </p>
           <div class="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-5">
             <div class="sm:col-span-2">
@@ -218,7 +250,11 @@
                 v-model="newPassword"
                 variant="password"
                 type="password"
-                :placeholder="role === 'admin' ? 'Ít nhất 12 ký tự mạnh' : 'Ít nhất 8 ký tự gồm chữ và số'"
+                :placeholder="
+                  role === 'admin'
+                    ? '≥ 12 ký tự (hoa, thường, số, ký tự đặc biệt)'
+                    : '≥ 8 ký tự (hoa, thường, số, ký tự đặc biệt)'
+                "
               />
               <PasswordStrengthMeter :password="newPassword" :role="role" />
             </div>
@@ -431,6 +467,9 @@ const confirmPassword = ref('')
 
 // 2FA state (Admin & optional Teacher)
 const canUse2FA = computed(() => role.value === 'admin' || role.value === 'teacher')
+const hasWeakPassword = computed(() => Boolean(authStore.user?.weakPasswordWarning))
+const weakPasswordIssues = computed(() => authStore.user?.weakPasswordIssues || [])
+const hasExpiredAdminPassword = computed(() => Boolean(authStore.user?.passwordExpiredWarning))
 const twoFactorEnabled = ref(false)
 const twoFactorSetupData = ref<{ secret: string; qrCodeDataUrl: string } | null>(null)
 const twoFactorCode = ref('')
@@ -546,6 +585,12 @@ const fetchProfile = async () => {
       daysSincePasswordChange: profile.daysSincePasswordChange,
       passwordExpiredWarning: profile.passwordExpiredWarning,
       require2FASetup: profile.require2FASetup,
+      ...(typeof profile.weakPasswordWarning === 'boolean'
+        ? {
+            weakPasswordWarning: profile.weakPasswordWarning,
+            weakPasswordIssues: profile.weakPasswordIssues || [],
+          }
+        : {}),
     })
     await fetch2FAStatusIfAdmin()
   } catch (error: any) {
@@ -685,6 +730,8 @@ const handleSubmit = async () => {
         password_changed_at: new Date().toISOString(),
         daysSincePasswordChange: 0,
         passwordExpiredWarning: false,
+        weakPasswordWarning: false,
+        weakPasswordIssues: [],
       })
       showToast('success', 'Thành công', 'Đổi mật khẩu thành công!')
     } catch (error: any) {

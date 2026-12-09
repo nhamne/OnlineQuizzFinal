@@ -16,6 +16,8 @@ export interface UserData {
     daysSincePasswordChange?: number;
     passwordExpiredWarning?: boolean;
     require2FASetup?: boolean;
+    weakPasswordWarning?: boolean;
+    weakPasswordIssues?: string[];
 }
 
 //khởi tạo store có mã định danh id là user_store

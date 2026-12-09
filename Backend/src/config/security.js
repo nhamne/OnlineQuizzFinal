@@ -36,11 +36,31 @@ const parseCookieSameSite = () => {
   return "lax";
 };
 
+const parsePositiveInt = (envName, defaultValue, min = 1, max = 1440) => {
+  const raw = process.env[envName];
+  if (raw === undefined || raw === null || String(raw).trim() === "") {
+    return defaultValue;
+  }
+  const parsed = Number.parseInt(String(raw).trim(), 10);
+  if (!Number.isInteger(parsed) || parsed < min || parsed > max) {
+    return defaultValue;
+  }
+  return parsed;
+};
+
 const JWT_SECRET = resolveJwtSecret("JWT_SECRET", "123123");
 const JWT_REFRESH_SECRET = resolveJwtSecret("JWT_REFRESH_SECRET", "refresh_123123");
 const TRUST_PROXY_HOPS = parseTrustProxyHops();
 const REQUIRE_ADMIN_2FA = String(process.env.REQUIRE_ADMIN_2FA || "").trim().toLowerCase() === "true";
 const COOKIE_SAME_SITE = parseCookieSameSite();
+const TURNSTILE_SECRET_KEY =
+  typeof process.env.TURNSTILE_SECRET_KEY === "string"
+    ? process.env.TURNSTILE_SECRET_KEY.trim()
+    : "";
+const TURNSTILE_ENABLED = Boolean(TURNSTILE_SECRET_KEY);
+const ACCOUNT_LOCKOUT_MAX_ATTEMPTS = parsePositiveInt("ACCOUNT_LOCKOUT_MAX_ATTEMPTS", 5, 3, 20);
+const ACCOUNT_LOCKOUT_WINDOW_MINUTES = parsePositiveInt("ACCOUNT_LOCKOUT_WINDOW_MINUTES", 15, 1, 120);
+const ACCOUNT_LOCKOUT_DURATION_MINUTES = parsePositiveInt("ACCOUNT_LOCKOUT_DURATION_MINUTES", 15, 1, 1440);
 
 module.exports = {
   isProduction,
@@ -49,4 +69,9 @@ module.exports = {
   TRUST_PROXY_HOPS,
   REQUIRE_ADMIN_2FA,
   COOKIE_SAME_SITE,
+  TURNSTILE_SECRET_KEY,
+  TURNSTILE_ENABLED,
+  ACCOUNT_LOCKOUT_MAX_ATTEMPTS,
+  ACCOUNT_LOCKOUT_WINDOW_MINUTES,
+  ACCOUNT_LOCKOUT_DURATION_MINUTES,
 };

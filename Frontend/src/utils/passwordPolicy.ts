@@ -6,19 +6,13 @@ export interface PasswordCheckRule {
 
 export const getPasswordPolicyRules = (password: string, role = 'student'): PasswordCheckRule[] => {
   const pwd = String(password || '')
-  if (role === 'admin') {
-    return [
-      { key: 'len', label: '≥ 12 ký tự', passed: pwd.length >= 12 },
-      { key: 'upper', label: 'Chữ hoa (A-Z)', passed: /[A-Z]/.test(pwd) },
-      { key: 'lower', label: 'Chữ thường (a-z)', passed: /[a-z]/.test(pwd) },
-      { key: 'digit', label: 'Chữ số (0-9)', passed: /\d/.test(pwd) },
-      { key: 'special', label: 'Ký tự đặc biệt', passed: /[^A-Za-z0-9]/.test(pwd) },
-    ]
-  }
+  const minLen = role === 'admin' ? 12 : 8
   return [
-    { key: 'len', label: '≥ 8 ký tự', passed: pwd.length >= 8 },
-    { key: 'letter', label: 'Chữ cái', passed: /[A-Za-z]/.test(pwd) },
-    { key: 'digit', label: 'Chữ số', passed: /\d/.test(pwd) },
+    { key: 'len', label: `≥ ${minLen} ký tự`, passed: pwd.length >= minLen },
+    { key: 'upper', label: 'Chữ hoa (A-Z)', passed: /[A-Z]/.test(pwd) },
+    { key: 'lower', label: 'Chữ thường (a-z)', passed: /[a-z]/.test(pwd) },
+    { key: 'digit', label: 'Chữ số (0-9)', passed: /\d/.test(pwd) },
+    { key: 'special', label: 'Ký tự đặc biệt', passed: /[^A-Za-z0-9]/.test(pwd) },
   ]
 }
 

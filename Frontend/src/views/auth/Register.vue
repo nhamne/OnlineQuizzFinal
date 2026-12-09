@@ -61,7 +61,7 @@
           >
           <Input
             v-model="password"
-            placeholder="Ít nhất 8 ký tự gồm chữ và số"
+            placeholder="≥ 8 ký tự gồm chữ hoa, thường, số, ký tự đặc biệt"
             variant="password"
             type="password"
             class="w-full"
@@ -81,9 +81,16 @@
           ></Input>
         </div>
 
+        <TurnstileWidget
+          ref="registerTurnstileRef"
+          v-model="registerCaptchaToken"
+          action="register"
+          class="mt-4"
+        />
+
         <button
           :disabled="isLoading || isGoogleLoading"
-          class="flex items-center justify-center gap-1 w-full mt-6 py-3.5 rounded-xl text-white font-semibold bg-[#0369A1] hover:bg-[#005380] transition-colors duration-300 disabled:opacity-50 disabled:cursor-not-allowed"
+          class="flex items-center justify-center gap-1 w-full mt-5 py-3.5 rounded-xl text-white font-semibold bg-[#0369A1] hover:bg-[#005380] transition-colors duration-300 disabled:opacity-50 disabled:cursor-not-allowed"
           type="submit"
         >
           {{ isLoading ? 'Đang xử lý...' : 'Tạo tài khoản' }}
@@ -182,8 +189,10 @@ import Input from '@/components/custom/Input.vue'
 import PasswordStrengthMeter from '@/components/custom/PasswordStrengthMeter.vue'
 import Popup from '@/components/custom/Popup.vue'
 import ToastMessage from '@/components/custom/ToastMessage.vue'
+import TurnstileWidget from '@/components/custom/TurnstileWidget.vue'
 import { validatePasswordByRole } from '@/utils/passwordPolicy'
 import { loadGoogleGsiScript } from '@/utils/googleGsi'
+import { isTurnstileEnabled } from '@/utils/turnstile'
 import { type Ref, inject, onMounted, ref, watch } from 'vue'
 import { googleLoginApi, registerApi, verifyAdmin2FALoginApi } from '@/api/auth.api'
 import { useAuthStore } from '@/stores/authStore'
@@ -199,6 +208,8 @@ const confirmPassword = ref('')
 const isLoading = ref(false)
 const isGoogleLoading = ref(false)
 const errorMessage = ref('')
+const registerCaptchaToken = ref('')
+const registerTurnstileRef = ref<{ reset: () => void } | null>(null)
 const currentRole = inject<Ref<'student' | 'teacher'>>('authrole')
 const isOpenToastMessage = ref(false)
 const is2FAModalOpen = ref(false)
@@ -214,6 +225,7 @@ if (currentRole) {
     password.value = ''
     confirmPassword.value = ''
     errorMessage.value = ''
+    registerTurnstileRef.value?.reset()
   })
 }
 
@@ -227,15 +239,26 @@ const handleRegister = async () => {
     errorMessage.value = 'Mật khẩu xác nhận không khớp. Vui lòng nhập lại'
     return
   }
+  if (isTurnstileEnabled && !registerCaptchaToken.value) {
+    errorMessage.value = 'Vui lòng hoàn tất xác minh bảo mật (CAPTCHA) trước khi đăng ký.'
+    return
+  }
   isLoading.value = true
   errorMessage.value = ''
 
   try {
-    await registerApi(email.value, password.value, fullName.value, currentRole?.value || 'student')
+    await registerApi(
+      email.value,
+      password.value,
+      fullName.value,
+      currentRole?.value || 'student',
+      registerCaptchaToken.value || undefined,
+    )
     isOpenToastMessage.value = true
     router.push('/auth/login')
   } catch (error: any) {
     errorMessage.value = error.message
+    registerTurnstileRef.value?.reset()
   } finally {
     isLoading.value = false
   }

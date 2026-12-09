@@ -7,7 +7,26 @@ const ADMIN_PASSWORD_MAX_AGE_DAYS = 90;
 const PASSWORD_HISTORY_LIMIT = 5;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
-const buildUserSecurityMeta = (user) => {
+// Ghi nhớ trạng thái mật khẩu yếu của tài khoản cũ (được phát hiện tại thời điểm đăng nhập thành công)
+// userId -> { weak: boolean, issues: string[] }
+const passwordComplianceByUser = new Map();
+
+const setPasswordCompliance = (userId, isWeak, issues = []) => {
+  const uid = Number(userId);
+  if (!Number.isInteger(uid) || uid <= 0) return;
+  passwordComplianceByUser.set(uid, {
+    weak: Boolean(isWeak),
+    issues: Array.isArray(issues) ? issues.slice(0, 6) : [],
+  });
+};
+
+const getPasswordCompliance = (userId) => {
+  const uid = Number(userId);
+  if (!Number.isInteger(uid) || uid <= 0) return null;
+  return passwordComplianceByUser.get(uid) || null;
+};
+
+const buildUserSecurityMeta = (user, complianceOverride = null) => {
   const changedAtRaw = user?.password_changed_at || user?.created_at || new Date();
   const changedAtDate =
     changedAtRaw instanceof Date ? changedAtRaw : new Date(changedAtRaw);
@@ -23,12 +42,20 @@ const buildUserSecurityMeta = (user) => {
     isAdmin && daysSincePasswordChange >= ADMIN_PASSWORD_MAX_AGE_DAYS;
   const require2FASetup = isAdmin && REQUIRE_ADMIN_2FA && !twoFactorEnabled;
 
+  const compliance = complianceOverride || getPasswordCompliance(user?.id);
+
   return {
     two_factor_enabled: twoFactorEnabled,
     password_changed_at: validChangedAt.toISOString(),
     daysSincePasswordChange,
     passwordExpiredWarning,
     require2FASetup,
+    ...(compliance
+      ? {
+          weakPasswordWarning: Boolean(compliance.weak),
+          weakPasswordIssues: compliance.weak ? compliance.issues : [],
+        }
+      : {}),
   };
 };
 
@@ -89,6 +116,8 @@ const recordPasswordHistoryTx = async (tx, userId, previousPasswordHash) => {
 module.exports = {
   ADMIN_PASSWORD_MAX_AGE_DAYS,
   PASSWORD_HISTORY_LIMIT,
+  setPasswordCompliance,
+  getPasswordCompliance,
   buildUserSecurityMeta,
   assertPasswordNotReused,
   recordPasswordHistoryTx,

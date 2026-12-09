@@ -44,7 +44,7 @@ const login = async (req, res) => {
     typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : null;
   try {
     const { email, password, rememberMe = false } = req.body;
-    const result = await authService.login(email, password, Boolean(rememberMe));
+    const result = await authService.login(email, password, Boolean(rememberMe), req.ip);
 
     if (result.requires2FA) {
       writeAuditLog({
@@ -87,11 +87,12 @@ const login = async (req, res) => {
       user: result.user,
     });
   } catch (error) {
+    const isTempLocked = error instanceof ApiError && error.code === "ACCOUNT_TEMP_LOCKED";
     writeAuditLog({
       actorEmail: normalizedEmail,
-      action: "login_failed",
+      action: isTempLocked ? "account_login_locked" : "login_failed",
       resource: "auth",
-      status: "failed",
+      status: isTempLocked ? "blocked" : "failed",
       req,
       detail: error instanceof ApiError ? error.message : "Đăng nhập thất bại",
     });

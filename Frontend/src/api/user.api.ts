@@ -28,6 +28,8 @@ export interface UserProfileDto {
   daysSincePasswordChange?: number
   passwordExpiredWarning?: boolean
   require2FASetup?: boolean
+  weakPasswordWarning?: boolean
+  weakPasswordIssues?: string[]
 }
 
 export interface UpdateProfilePayload {

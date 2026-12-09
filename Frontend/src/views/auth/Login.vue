@@ -82,9 +82,16 @@
           </button>
         </div>
 
+        <TurnstileWidget
+          ref="loginTurnstileRef"
+          v-model="loginCaptchaToken"
+          action="login"
+          class="mt-4"
+        />
+
         <button
           :disabled="isLoading || isGoogleLoading"
-          class="flex items-center justify-center gap-1 w-full mt-6 py-3.5 rounded-xl text-white font-semibold bg-[#0369A1] hover:bg-[#005380] transition-colors duration-300 disabled:opacity-50 disabled:cursor-not-allowed"
+          class="flex items-center justify-center gap-1 w-full mt-5 py-3.5 rounded-xl text-white font-semibold bg-[#0369A1] hover:bg-[#005380] transition-colors duration-300 disabled:opacity-50 disabled:cursor-not-allowed"
           type="submit"
         >
           <span v-if="isLoading">Đang xử lý</span>
@@ -181,6 +188,12 @@
               </label>
               <Input v-model="forgotEmail" placeholder="name@edu.vn" class="w-full" />
             </div>
+            <TurnstileWidget
+              v-if="isForgotModalOpen"
+              ref="forgotTurnstileRef"
+              v-model="forgotCaptchaToken"
+              action="forgot_password"
+            />
           </template>
 
           <template v-else>
@@ -207,7 +220,7 @@
                 v-model="forgotNewPassword"
                 variant="password"
                 type="password"
-                placeholder="Ít nhất 8 ký tự gồm chữ và số"
+                placeholder="≥ 8 ký tự gồm chữ hoa, thường, số, ký tự đặc biệt"
                 class="w-full"
               />
               <PasswordStrengthMeter :password="forgotNewPassword" :role="currentRole || 'student'" />
@@ -274,8 +287,10 @@ import Input from '@/components/custom/Input.vue'
 import PasswordStrengthMeter from '@/components/custom/PasswordStrengthMeter.vue'
 import Popup from '@/components/custom/Popup.vue'
 import ToastMessage from '@/components/custom/ToastMessage.vue'
+import TurnstileWidget from '@/components/custom/TurnstileWidget.vue'
 import { validatePasswordByRole } from '@/utils/passwordPolicy'
 import { loadGoogleGsiScript } from '@/utils/googleGsi'
+import { isTurnstileEnabled } from '@/utils/turnstile'
 import { type Ref, inject, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
@@ -298,6 +313,8 @@ const rememberMe = ref(Boolean(savedRememberedEmail))
 const errorMessage = ref('')
 const isLoading = ref(false)
 const isGoogleLoading = ref(false)
+const loginCaptchaToken = ref('')
+const loginTurnstileRef = ref<{ reset: () => void } | null>(null)
 const is2FAModalOpen = ref(false)
 const pending2FA = ref<{ tempToken: string; email: string } | null>(null)
 const login2FACode = ref('')
@@ -326,14 +343,25 @@ if (currentRole) {
     email.value = ''
     password.value = ''
     errorMessage.value = ''
+    loginTurnstileRef.value?.reset()
   })
 }
 
 const handleLogin = async () => {
-  isLoading.value = true
   errorMessage.value = ''
+  if (isTurnstileEnabled && !loginCaptchaToken.value) {
+    errorMessage.value = 'Vui lòng hoàn tất xác minh bảo mật (CAPTCHA) trước khi đăng nhập.'
+    return
+  }
+
+  isLoading.value = true
   try {
-    const data = await loginApi(email.value, password.value, rememberMe.value)
+    const data = await loginApi(
+      email.value,
+      password.value,
+      rememberMe.value,
+      loginCaptchaToken.value || undefined,
+    )
 
     if (data.requires2FA && data.tempToken) {
       if (currentRole && data.role && data.role !== currentRole.value) {
@@ -370,6 +398,7 @@ const handleLogin = async () => {
     }
   } catch (error: any) {
     errorMessage.value = error.message
+    loginTurnstileRef.value?.reset()
   } finally {
     isLoading.value = false
   }
@@ -486,6 +515,8 @@ const forgotConfirmPassword = ref('')
 const forgotError = ref('')
 const devOtpHint = ref('')
 const isForgotLoading = ref(false)
+const forgotCaptchaToken = ref('')
+const forgotTurnstileRef = ref<{ reset: () => void } | null>(null)
 
 const openForgotModal = () => {
   forgotStep.value = 1
@@ -495,6 +526,7 @@ const openForgotModal = () => {
   forgotConfirmPassword.value = ''
   forgotError.value = ''
   devOtpHint.value = ''
+  forgotCaptchaToken.value = ''
   isForgotModalOpen.value = true
 }
 
@@ -507,14 +539,23 @@ const handleForgotSubmit = async () => {
       forgotError.value = 'Vui lòng nhập email tài khoản!'
       return
     }
+    if (isTurnstileEnabled && !forgotCaptchaToken.value) {
+      forgotError.value = 'Vui lòng hoàn tất xác minh bảo mật (CAPTCHA) trước khi gửi mã OTP.'
+      return
+    }
     isForgotLoading.value = true
     try {
-      const res = await forgotPasswordApi(forgotEmail.value.trim())
+      const res = await forgotPasswordApi(
+        forgotEmail.value.trim(),
+        forgotCaptchaToken.value || undefined,
+      )
       devOtpHint.value = res.devOtp || ''
+      forgotCaptchaToken.value = ''
       forgotStep.value = 2
       showToast('info', 'Đã gửi mã OTP', res.message || 'Vui lòng kiểm tra mã OTP để đặt lại mật khẩu.')
     } catch (err: any) {
       forgotError.value = err.message || 'Không thể gửi mã xác nhận'
+      forgotTurnstileRef.value?.reset()
     } finally {
       isForgotLoading.value = false
     }

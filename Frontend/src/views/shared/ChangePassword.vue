@@ -21,6 +21,27 @@
         </div>
       </div>
 
+      <div
+        v-if="hasWeakPassword"
+        class="mt-5 p-4 rounded-2xl bg-red-50 border border-red-200 flex items-start gap-3"
+      >
+        <div class="w-9 h-9 rounded-xl bg-red-100 text-red-600 flex items-center justify-center shrink-0 mt-0.5">
+          <Icon name="warning" size="20" />
+        </div>
+        <div class="min-w-0">
+          <div class="text-sm font-bold text-red-800">
+            Gợi ý đổi mật khẩu theo quy chuẩn bảo mật mới
+          </div>
+          <p class="text-xs sm:text-sm text-red-700 mt-1 leading-relaxed">
+            Mật khẩu hiện tại của tài khoản chưa đáp ứng quy chuẩn mật khẩu mạnh mới<span
+              v-if="weakPasswordIssues.length > 0"
+            >
+              (đang thiếu: <strong>{{ weakPasswordIssues.join(', ') }}</strong>)</span
+            >. Vui lòng cập nhật mật khẩu mạnh hơn ở bên dưới để bảo vệ tài khoản.
+          </p>
+        </div>
+      </div>
+
       <div class="mt-6 flex flex-col gap-4">
         <div>
           <span class="text-sm font-medium text-gray-700">Mật khẩu hiện tại</span>
@@ -37,7 +58,11 @@
             v-model="newPassword"
             variant="password"
             type="password"
-            :placeholder="userRole === 'admin' ? 'Ít nhất 12 ký tự mạnh' : 'Ít nhất 8 ký tự gồm chữ và số'"
+            :placeholder="
+              userRole === 'admin'
+                ? '≥ 12 ký tự (hoa, thường, số, ký tự đặc biệt)'
+                : '≥ 8 ký tự (hoa, thường, số, ký tự đặc biệt)'
+            "
           />
           <PasswordStrengthMeter :password="newPassword" :role="userRole" />
         </div>
@@ -74,6 +99,8 @@ import { validatePasswordByRole } from '@/utils/passwordPolicy'
 
 const authStore = useAuthStore()
 const userRole = computed(() => authStore.user?.role || 'student')
+const hasWeakPassword = computed(() => Boolean(authStore.user?.weakPasswordWarning))
+const weakPasswordIssues = computed(() => authStore.user?.weakPasswordIssues || [])
 
 const currentPassword = ref('')
 const newPassword = ref('')
@@ -116,6 +143,13 @@ const handleChangePassword = async () => {
     currentPassword.value = ''
     newPassword.value = ''
     confirmPassword.value = ''
+    authStore.updateUser({
+      password_changed_at: new Date().toISOString(),
+      daysSincePasswordChange: 0,
+      passwordExpiredWarning: false,
+      weakPasswordWarning: false,
+      weakPasswordIssues: [],
+    })
     showToast('success', 'Thành công', 'Đã đổi mật khẩu thành công!')
   } catch (error: any) {
     showToast('error', 'Đổi mật khẩu thất bại', error.message || 'Không thể đổi mật khẩu')

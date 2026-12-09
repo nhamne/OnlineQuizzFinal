@@ -232,7 +232,11 @@
           </label>
           <Input
             v-model="resetPasswordInput"
-            placeholder="Nhập mật khẩu mới tối thiểu 6 ký tự..."
+            placeholder="≥ 8 ký tự gồm chữ hoa, thường, số, ký tự đặc biệt..."
+          />
+          <PasswordStrengthMeter
+            :password="resetPasswordInput"
+            :role="targetUser?.role || 'student'"
           />
         </div>
       </template>
@@ -250,7 +254,9 @@ import Table from '@/components/custom/Table.vue'
 import Popup from '@/components/custom/Popup.vue'
 import PopupConfirm from '@/components/custom/PopupConfirm.vue'
 import Input from '@/components/custom/Input.vue'
+import PasswordStrengthMeter from '@/components/custom/PasswordStrengthMeter.vue'
 import ToastMessage from '@/components/custom/ToastMessage.vue'
+import { validatePasswordByRole } from '@/utils/passwordPolicy'
 import {
   getAdminUsersApi,
   resetAdminUserPasswordApi,
@@ -379,9 +385,13 @@ const confirmToggleStatus = async () => {
 
 const confirmResetPassword = async () => {
   if (!targetUser.value) return
-  if (resetPasswordInput.value.trim() && resetPasswordInput.value.trim().length < 6) {
-    showToast('warning', 'Mật khẩu quá ngắn', 'Mật khẩu mới phải có ít nhất 6 ký tự!')
-    return
+  const trimmedPwd = resetPasswordInput.value.trim()
+  if (trimmedPwd) {
+    const pwdError = validatePasswordByRole(trimmedPwd, targetUser.value.role)
+    if (pwdError) {
+      showToast('warning', 'Mật khẩu chưa đạt yêu cầu', pwdError)
+      return
+    }
   }
   try {
     const res = await resetAdminUserPasswordApi(

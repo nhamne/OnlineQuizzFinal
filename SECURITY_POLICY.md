@@ -11,7 +11,7 @@
 | Tiêu chí | Học sinh (`student`) | Giáo viên (`teacher`) | Quản trị viên (`admin`) |
 | --- | --- | --- | --- |
 | **Độ dài tối thiểu** | ≥ 8 ký tự | ≥ 8 ký tự | **≥ 12 ký tự** |
-| **Độ phức tạp bắt buộc** | Chữ cái + Chữ số | Chữ cái + Chữ số | **Chữ hoa + Chữ thường + Chữ số + Ký tự đặc biệt** |
+| **Độ phức tạp bắt buộc** | **Chữ hoa + Chữ thường + Chữ số + Ký tự đặc biệt** | **Chữ hoa + Chữ thường + Chữ số + Ký tự đặc biệt** | **Chữ hoa + Chữ thường + Chữ số + Ký tự đặc biệt** |
 | **Chống tái sử dụng mật khẩu** | Không trùng mật khẩu hiện tại và **5 mật khẩu gần nhất** (`password_histories`) | Không trùng mật khẩu hiện tại và **5 mật khẩu gần nhất** (`password_histories`) | **Bắt buộc** không trùng mật khẩu hiện tại và **5 mật khẩu gần nhất** (`password_histories`); nghiêm cấm dùng lại mật khẩu từ dịch vụ bên ngoài |
 | **Chu kỳ đổi mật khẩu** | Khuyến nghị 180 ngày | Khuyến nghị 180 ngày | **Định kỳ tối đa 90 ngày/lần** (hệ thống theo dõi `password_changed_at` và hiển thị cảnh báo quá hạn trên trang quản trị) |
 | **Xác thực đa nhân tố (MFA/2FA)** | Không bắt buộc | Tùy chọn bật TOTP (Google Authenticator), áp dụng cho cả đăng nhập thường và Google OAuth | **Bắt buộc kích hoạt TOTP 2FA** (cảnh báo nổi bật khi chưa bật; có thể khóa cứng truy cập bằng `REQUIRE_ADMIN_2FA=true` trên Production) |

@@ -51,9 +51,8 @@ const score = computed(() => {
   const minLen = props.role === 'admin' ? 12 : 8
   if (pwd.length >= minLen) pts += 1
   if (/[a-z]/.test(pwd) && /[A-Z]/.test(pwd)) pts += 1
-  else if (/[A-Za-z]/.test(pwd) && props.role !== 'admin') pts += 1
   if (/\d/.test(pwd)) pts += 1
-  if (/[^A-Za-z0-9]/.test(pwd) || pwd.length >= minLen + 4) pts += 1
+  if (/[^A-Za-z0-9]/.test(pwd)) pts += 1
   return Math.max(1, Math.min(4, pts))
 })
 

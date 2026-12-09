@@ -3,6 +3,7 @@ const bcrypt = require("bcrypt");
 const crypto = require("crypto");
 const ApiError = require("../helpers/apiError");
 const { validatePasswordByRole } = require("../helpers/passwordPolicy");
+const { setPasswordCompliance } = require("../helpers/passwordHistory");
 const sessionEvents = require("./sessionEvents.service");
 
 const formatAdminUser = (u) => ({
@@ -281,9 +282,12 @@ const resetUserPassword = async (userId, newPassword) => {
     where: { id },
     data: {
       password: hashedPassword,
+      password_changed_at: new Date(),
       refresh_token: null,
     },
   });
+
+  setPasswordCompliance(id, false, []);
 
   return {
     userId: id,

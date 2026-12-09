@@ -25,12 +25,22 @@ const parseJsonResponse = async (response: Response, fallbackError: string) => {
   return data
 }
 
-export const loginApi = async (email: string, password: string, rememberMe = false) => {
+export const loginApi = async (
+  email: string,
+  password: string,
+  rememberMe = false,
+  captchaToken?: string,
+) => {
   const response = await fetch(`${API_AUTH_BASE}/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
-    body: JSON.stringify({ email, password, rememberMe }),
+    body: JSON.stringify({
+      email,
+      password,
+      rememberMe,
+      ...(captchaToken ? { captchaToken } : {}),
+    }),
   })
   return parseJsonResponse(response, 'Đăng nhập thất bại')
 }
@@ -50,11 +60,18 @@ export const registerApi = async (
   password: string,
   fullName: string,
   role: string,
+  captchaToken?: string,
 ) => {
   const response = await fetch(`${API_AUTH_BASE}/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password, fullName, role }),
+    body: JSON.stringify({
+      email,
+      password,
+      fullName,
+      role,
+      ...(captchaToken ? { captchaToken } : {}),
+    }),
   })
   return parseJsonResponse(response, 'Đăng ký thất bại')
 }
@@ -96,11 +113,14 @@ export const googleLoginApi = async (
   return parseJsonResponse(response, 'Đăng nhập bằng Google thất bại')
 }
 
-export const forgotPasswordApi = async (email: string) => {
+export const forgotPasswordApi = async (email: string, captchaToken?: string) => {
   const response = await fetch(`${API_AUTH_BASE}/forgot-password`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email }),
+    body: JSON.stringify({
+      email,
+      ...(captchaToken ? { captchaToken } : {}),
+    }),
   })
   return parseJsonResponse(response, 'Không thể gửi mã xác nhận')
 }

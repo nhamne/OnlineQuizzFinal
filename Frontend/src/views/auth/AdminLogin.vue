@@ -58,10 +58,17 @@
         </div>
       </div>
 
+      <TurnstileWidget
+        ref="adminTurnstileRef"
+        v-model="adminCaptchaToken"
+        action="admin_login"
+        class="mt-4"
+      />
+
       <Button
         type="submit"
         :disabled="isSubmitting"
-        class="mt-6 sm:mt-7 w-full"
+        class="mt-5 sm:mt-6 w-full"
       >
         {{ isSubmitting ? 'Đang đăng nhập...' : 'Đăng nhập' }}
       </Button>
@@ -132,6 +139,8 @@ import Input from '@/components/custom/Input.vue'
 import Button from '@/components/custom/Button.vue'
 import Icon from '@/components/custom/Icon.vue'
 import ToastMessage from '@/components/custom/ToastMessage.vue'
+import TurnstileWidget from '@/components/custom/TurnstileWidget.vue'
+import { isTurnstileEnabled } from '@/utils/turnstile'
 import { loginApi, logoutApi, verifyAdmin2FALoginApi } from '@/api/auth.api'
 import { useAuthStore } from '@/stores/authStore'
 
@@ -143,6 +152,8 @@ const password = ref('')
 const otpCode = ref('')
 const pending2FA = ref<{ tempToken: string; email: string } | null>(null)
 const isSubmitting = ref(false)
+const adminCaptchaToken = ref('')
+const adminTurnstileRef = ref<{ reset: () => void } | null>(null)
 
 const toastState = ref({
   isOpen: false,
@@ -162,6 +173,7 @@ const showToast = (
 const cancel2FA = () => {
   pending2FA.value = null
   otpCode.value = ''
+  adminCaptchaToken.value = ''
 }
 
 const handleAdminLogin = async () => {
@@ -169,11 +181,20 @@ const handleAdminLogin = async () => {
     showToast('warning', 'Thiếu thông tin', 'Vui lòng nhập đầy đủ email và mật khẩu!')
     return
   }
+  if (isTurnstileEnabled && !adminCaptchaToken.value) {
+    showToast('warning', 'Thiếu xác minh bảo mật', 'Vui lòng hoàn tất xác minh CAPTCHA trước khi đăng nhập!')
+    return
+  }
   if (isSubmitting.value) return
 
   isSubmitting.value = true
   try {
-    const result = await loginApi(email.value.trim(), password.value, true)
+    const result = await loginApi(
+      email.value.trim(),
+      password.value,
+      true,
+      adminCaptchaToken.value || undefined,
+    )
     if (result.requires2FA && result.tempToken) {
       pending2FA.value = { tempToken: result.tempToken, email: result.email || email.value.trim() }
       otpCode.value = ''
@@ -200,6 +221,7 @@ const handleAdminLogin = async () => {
     }
   } catch (error: any) {
     showToast('error', 'Đăng nhập thất bại', error.message || 'Email hoặc mật khẩu không đúng')
+    adminTurnstileRef.value?.reset()
   } finally {
     isSubmitting.value = false
   }

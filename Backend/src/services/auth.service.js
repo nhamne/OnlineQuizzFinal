@@ -8,14 +8,17 @@ const { generateSecret, generateURI, verifySync } = require("otplib");
 const QRCode = require("qrcode");
 const ApiError = require("../helpers/apiError");
 const {
+  getPasswordPolicyIssues,
   validateStrongAdminPassword,
   validatePasswordByRole,
 } = require("../helpers/passwordPolicy");
 const {
+  setPasswordCompliance,
   buildUserSecurityMeta,
   assertPasswordNotReused,
   recordPasswordHistoryTx,
 } = require("../helpers/passwordHistory");
+const accountLockout = require("./accountLockout.service");
 
 const { JWT_SECRET, JWT_REFRESH_SECRET, REQUIRE_ADMIN_2FA } = require("../config/security");
 
@@ -71,10 +74,19 @@ const register = async (userData) => {
   });
 };
 
-const login = async (email, password, rememberMe = false) => {
+const login = async (email, password, rememberMe = false, clientIp = null) => {
   const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
   if (!normalizedEmail || !password) {
     throw new ApiError(400, "Vui lòng nhập đầy đủ email và mật khẩu");
+  }
+
+  const lockState = accountLockout.checkLockout(normalizedEmail);
+  if (lockState.locked) {
+    throw new ApiError(
+      429,
+      `Tài khoản tạm thời bị khóa đăng nhập do nhập sai mật khẩu quá ${accountLockout.ACCOUNT_LOCKOUT_MAX_ATTEMPTS} lần. Vui lòng thử lại sau ${lockState.formattedRemaining}.`,
+      "ACCOUNT_TEMP_LOCKED",
+    );
   }
 
   const user = await prisma.users.findUnique({ where: { email: normalizedEmail } });
@@ -88,7 +100,32 @@ const login = async (email, password, rememberMe = false) => {
   }
 
   const isMatch = await bcrypt.compare(password, user.password);
-  if (!isMatch) throw new ApiError(400, "Sai mật khẩu");
+  if (!isMatch) {
+    const attemptInfo = accountLockout.recordFailedAttempt(normalizedEmail, clientIp);
+    if (attemptInfo.justLocked) {
+      throw new ApiError(
+        429,
+        `Bạn đã nhập sai mật khẩu ${attemptInfo.attempts} lần liên tiếp. Tài khoản tạm thời bị khóa đăng nhập trong ${accountLockout.ACCOUNT_LOCKOUT_DURATION_MINUTES} phút để bảo vệ an toàn.`,
+        "ACCOUNT_TEMP_LOCKED",
+      );
+    }
+    if (attemptInfo.remainingAttempts <= 2) {
+      throw new ApiError(
+        400,
+        `Sai mật khẩu (còn ${attemptInfo.remainingAttempts} lần thử trước khi tạm khóa đăng nhập ${accountLockout.ACCOUNT_LOCKOUT_DURATION_MINUTES} phút)`,
+      );
+    }
+    throw new ApiError(400, "Sai mật khẩu");
+  }
+
+  accountLockout.clearLockout(normalizedEmail);
+
+  const weakIssues = getPasswordPolicyIssues(password, user.role);
+  const passwordCompliance = {
+    weak: weakIssues.length > 0,
+    issues: weakIssues,
+  };
+  setPasswordCompliance(user.id, passwordCompliance.weak, passwordCompliance.issues);
 
   // Nếu là Admin hoặc Giáo viên đã bật 2FA -> yêu cầu bước xác thực mã TOTP 6 số trước khi cấp phiên đăng nhập
   if (
@@ -102,6 +139,8 @@ const login = async (email, password, rememberMe = false) => {
         role: user.role,
         purpose: "login_2fa",
         rememberMe: Boolean(rememberMe),
+        weakPasswordWarning: passwordCompliance.weak,
+        weakPasswordIssues: passwordCompliance.issues,
       },
       jwt_secret,
       { expiresIn: "5m" },
@@ -137,7 +176,7 @@ const login = async (email, password, rememberMe = false) => {
       last_name: user.last_name || "",
       avatar_url: user.avatar_url || null,
       cover_url: user.cover_url || null,
-      ...buildUserSecurityMeta(user),
+      ...buildUserSecurityMeta(user, passwordCompliance),
     },
   };
 };
@@ -192,6 +231,17 @@ const verifyAdminLogin2FA = async (tempToken, code) => {
     data: { refresh_token: refreshToken },
   });
 
+  const complianceOverride =
+    typeof decoded.weakPasswordWarning === "boolean"
+      ? {
+          weak: decoded.weakPasswordWarning,
+          issues: Array.isArray(decoded.weakPasswordIssues) ? decoded.weakPasswordIssues : [],
+        }
+      : null;
+  if (complianceOverride) {
+    setPasswordCompliance(user.id, complianceOverride.weak, complianceOverride.issues);
+  }
+
   return {
     accessToken,
     refreshToken,
@@ -204,7 +254,7 @@ const verifyAdminLogin2FA = async (tempToken, code) => {
       last_name: user.last_name || "",
       avatar_url: user.avatar_url || null,
       cover_url: user.cover_url || null,
-      ...buildUserSecurityMeta(user),
+      ...buildUserSecurityMeta(user, complianceOverride),
     },
   };
 };
@@ -615,6 +665,8 @@ const resetPassword = async (emailInput, otpInput, newPassword) => {
   });
 
   passwordResetOtpStore.delete(email);
+  accountLockout.clearLockout(email);
+  setPasswordCompliance(user.id, false, []);
   return { message: "Đặt lại mật khẩu thành công! Vui lòng đăng nhập lại." };
 };
 
