@@ -72,6 +72,17 @@ export const useAuthStore = defineStore('user_store', () => {
         }
     }
 
+    // trạng thái hộp thoại cảnh báo khi bị quản trị viên khóa tài khoản real-time
+    const accountLockedModal = ref<{
+        isOpen: boolean;
+        message: string;
+        redirectPath: string;
+    }>({
+        isOpen: false,
+        message: '',
+        redirectPath: '/auth/login',
+    });
+
     // hàm xử lý đăng xuất
     const reset = () => {
         user.value = null;
@@ -83,11 +94,43 @@ export const useAuthStore = defineStore('user_store', () => {
         sessionStorage.removeItem('token');
     }
 
+    const triggerAccountLocked = (message?: string): number | null => {
+        if (accountLockedModal.value.isOpen) return null;
+        const lockedUserId = user.value?.id ?? null;
+        const redirectPath =
+            user.value?.role === 'admin' ? '/auth/system-admin/login' : '/auth/login';
+
+        accountLockedModal.value = {
+            isOpen: true,
+            message:
+                message ||
+                'Tài khoản của bạn đã bị quản trị viên khóa. Bạn không thể tiếp tục sử dụng hệ thống và phiên đăng nhập sẽ tự động đăng xuất.',
+            redirectPath,
+        };
+
+        // Xóa ngay thông tin xác thực cục bộ để không thể thao tác thêm hoặc F5 bỏ qua
+        reset();
+        return lockedUserId;
+    }
+
+    const closeAccountLockedModal = () => {
+        accountLockedModal.value.isOpen = false;
+    }
+
     // khởi tạo getter
     const isLoggedIn = computed(() => {
         return token.value !== null;
     });
     return {
-        user, token, setAuth, setToken, updateUser, reset, isLoggedIn
+        user,
+        token,
+        accountLockedModal,
+        setAuth,
+        setToken,
+        updateUser,
+        reset,
+        triggerAccountLocked,
+        closeAccountLockedModal,
+        isLoggedIn,
     }
 })

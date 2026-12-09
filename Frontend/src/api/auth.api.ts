@@ -14,7 +14,12 @@ const parseJsonResponse = async (response: Response, fallbackError: string) => {
   }
 
   if (!response.ok) {
-    throw new Error(data.message || `${fallbackError} (Mã lỗi ${response.status})`)
+    const err = new Error(
+      data.message || `${fallbackError} (Mã lỗi ${response.status})`,
+    ) as Error & { code?: string; status?: number }
+    if (typeof data.code === 'string') err.code = data.code
+    err.status = response.status
+    throw err
   }
 
   return data
@@ -62,10 +67,17 @@ export const refreshTokenApi = async () => {
   return parseJsonResponse(response, 'Làm mới phiên đăng nhập thất bại')
 }
 
-export const logoutApi = async () => {
+export const logoutApi = async (onlyUserId?: number | null) => {
+  const hasOnlyUserId = typeof onlyUserId === 'number' && Number.isInteger(onlyUserId) && onlyUserId > 0
   const response = await fetch(`${API_AUTH_BASE}/logout`, {
     method: 'POST',
     credentials: 'include',
+    ...(hasOnlyUserId
+      ? {
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ onlyUserId }),
+        }
+      : {}),
   })
   return parseJsonResponse(response, 'Đăng xuất thất bại')
 }

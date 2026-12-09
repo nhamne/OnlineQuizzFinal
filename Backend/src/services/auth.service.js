@@ -80,7 +80,11 @@ const login = async (email, password, rememberMe = false) => {
   const user = await prisma.users.findUnique({ where: { email: normalizedEmail } });
   if (!user) throw new ApiError(400, "Tài khoản không tồn tại");
   if (user.is_active === false) {
-    throw new ApiError(403, "Tài khoản của bạn đã bị khóa. Vui lòng liên hệ quản trị viên.");
+    throw new ApiError(
+      403,
+      "Tài khoản của bạn đã bị khóa. Vui lòng liên hệ quản trị viên.",
+      "ACCOUNT_LOCKED",
+    );
   }
 
   const isMatch = await bcrypt.compare(password, user.password);
@@ -168,7 +172,7 @@ const verifyAdminLogin2FA = async (tempToken, code) => {
     throw new ApiError(403, "Tài khoản chưa kích hoạt 2FA");
   }
   if (user.is_active === false) {
-    throw new ApiError(403, "Tài khoản đã bị khóa");
+    throw new ApiError(403, "Tài khoản đã bị khóa", "ACCOUNT_LOCKED");
   }
 
   const verification = verifySync({
@@ -322,8 +326,15 @@ const refresh = async (refreshToken) => {
   }
 
   const user = await prisma.users.findUnique({ where: { id: decoded.userID } });
-  if (!user || user.refresh_token !== refreshToken || user.is_active === false) {
-    throw new ApiError(403, "Refresh token đã bị thu hồi hoặc tài khoản bị khóa");
+  if (user && user.is_active === false) {
+    throw new ApiError(
+      403,
+      "Tài khoản của bạn đã bị quản trị viên khóa. Vui lòng liên hệ quản trị viên.",
+      "ACCOUNT_LOCKED",
+    );
+  }
+  if (!user || user.refresh_token !== refreshToken) {
+    throw new ApiError(403, "Refresh token đã bị thu hồi hoặc không còn hiệu lực");
   }
 
   const accessToken = generateAccessToken(user);
@@ -342,12 +353,31 @@ const refresh = async (refreshToken) => {
   };
 };
 
-const logout = async (refreshToken) => {
-  if (!refreshToken) return;
+const logout = async (refreshToken, onlyUserId = null) => {
+  if (!refreshToken) return { shouldClearCookie: true };
+
+  if (onlyUserId !== null && onlyUserId !== undefined) {
+    const targetId = Number(onlyUserId);
+    if (Number.isInteger(targetId) && targetId > 0) {
+      try {
+        const decoded = jwt.verify(refreshToken, jwt_refresh_secret);
+        if (decoded?.userID && Number(decoded.userID) !== targetId) {
+          return { shouldClearCookie: false };
+        }
+      } catch {
+        const decoded = jwt.decode(refreshToken);
+        if (decoded?.userID && Number(decoded.userID) !== targetId) {
+          return { shouldClearCookie: false };
+        }
+      }
+    }
+  }
+
   await prisma.users.updateMany({
     where: { refresh_token: refreshToken },
     data: { refresh_token: null },
   });
+  return { shouldClearCookie: true };
 };
 
 const googleLogin = async ({ accessToken, idToken, role, rememberMe = true }) => {
@@ -404,6 +434,7 @@ const googleLogin = async ({ accessToken, idToken, role, rememberMe = true }) =>
       throw new ApiError(
         403,
         "Tài khoản của bạn đã bị khóa. Vui lòng liên hệ quản trị viên.",
+        "ACCOUNT_LOCKED",
       );
     }
     if (user.role !== requestedRole) {

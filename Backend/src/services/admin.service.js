@@ -3,6 +3,7 @@ const bcrypt = require("bcrypt");
 const crypto = require("crypto");
 const ApiError = require("../helpers/apiError");
 const { validatePasswordByRole } = require("../helpers/passwordPolicy");
+const sessionEvents = require("./sessionEvents.service");
 
 const formatAdminUser = (u) => ({
   id: u.id,
@@ -243,6 +244,15 @@ const toggleUserStatus = async (userId, adminId, isActive) => {
       },
     },
   });
+
+  if (nextActive) {
+    sessionEvents.setUserActiveState(id, true);
+  } else {
+    sessionEvents.notifyAccountLocked(
+      id,
+      "Tài khoản của bạn đã bị quản trị viên khóa. Bạn không thể tiếp tục sử dụng hệ thống và phiên đăng nhập sẽ tự động đăng xuất.",
+    );
+  }
 
   return formatAdminUser(updated);
 };

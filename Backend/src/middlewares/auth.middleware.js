@@ -1,13 +1,15 @@
 const jwt = require("jsonwebtoken");
 const prisma = require("../config/db");
 const { JWT_SECRET, REQUIRE_ADMIN_2FA } = require("../config/security");
+const sessionEvents = require("../services/sessionEvents.service");
 
 const jwt_secret = JWT_SECRET;
 
 /**
- * Middleware xác thực Access Token từ header Authorization: Bearer <token>.
+ * Middleware xác thực Access Token từ header Authorization: Bearer <token>
+ * đồng thời kiểm tra tài khoản có đang bị khóa (is_active === false) hay không.
  */
-const verifyToken = (req, res, next) => {
+const verifyToken = async (req, res, next) => {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
     return res
@@ -16,15 +18,49 @@ const verifyToken = (req, res, next) => {
   }
 
   const token = authHeader.split(" ")[1];
+  let decoded;
   try {
-    const decoded = jwt.verify(token, jwt_secret);
-    req.user = decoded;
-    return next();
+    decoded = jwt.verify(token, jwt_secret);
   } catch {
     return res
       .status(401)
       .json({ success: false, message: "Access Token không hợp lệ hoặc đã hết hạn" });
   }
+
+  const userId = Number(decoded.userID);
+  if (!Number.isInteger(userId) || userId <= 0) {
+    return res
+      .status(401)
+      .json({ success: false, message: "Access Token không hợp lệ" });
+  }
+
+  try {
+    let isActive = sessionEvents.getCachedUserActiveState(userId);
+    if (isActive === null) {
+      const userRecord = await prisma.users.findUnique({
+        where: { id: userId },
+        select: { is_active: true },
+      });
+      isActive = Boolean(userRecord && userRecord.is_active !== false);
+      sessionEvents.setUserActiveState(userId, isActive);
+    }
+
+    if (!isActive) {
+      return res.status(403).json({
+        success: false,
+        code: "ACCOUNT_LOCKED",
+        message:
+          "Tài khoản của bạn đã bị quản trị viên khóa. Phiên làm việc hiện tại sẽ bị đăng xuất.",
+      });
+    }
+  } catch {
+    return res
+      .status(500)
+      .json({ success: false, message: "Không thể xác minh trạng thái tài khoản" });
+  }
+
+  req.user = decoded;
+  return next();
 };
 
 const requireRole = (...allowedRoles) => {

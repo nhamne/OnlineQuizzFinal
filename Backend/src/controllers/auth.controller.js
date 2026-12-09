@@ -5,6 +5,7 @@
 // import service auth
 const ApiError = require("../helpers/apiError");
 const authService = require("../services/auth.service");
+const sessionEvents = require("../services/sessionEvents.service");
 const { writeAuditLog } = require("../services/auditLog.service");
 const { isProduction, COOKIE_SAME_SITE } = require("../config/security");
 
@@ -17,9 +18,11 @@ const buildRefreshCookieOptions = (rememberMe = false) => ({
 
 const handleControllerError = (res, error) => {
   if (error instanceof ApiError) {
-    return res
-      .status(error.statusCode)
-      .json({ success: false, message: error.message });
+    return res.status(error.statusCode).json({
+      success: false,
+      ...(error.code ? { code: error.code } : {}),
+      message: error.message,
+    });
   }
 
   console.error("Lỗi hệ thống:", error);
@@ -148,6 +151,13 @@ const refresh = async (req, res) => {
       user: result.user,
     });
   } catch (error) {
+    if (error instanceof ApiError && error.code === "ACCOUNT_LOCKED") {
+      res.clearCookie("refreshToken", {
+        httpOnly: true,
+        sameSite: COOKIE_SAME_SITE,
+        secure: isProduction || COOKIE_SAME_SITE === "none",
+      });
+    }
     handleControllerError(res, error);
   }
 };
@@ -155,13 +165,16 @@ const refresh = async (req, res) => {
 const logout = async (req, res) => {
   try {
     const refreshToken = req.cookies?.refreshToken;
-    await authService.logout(refreshToken);
+    const onlyUserId = req.body?.onlyUserId ?? null;
+    const { shouldClearCookie } = await authService.logout(refreshToken, onlyUserId);
 
-    res.clearCookie("refreshToken", {
-      httpOnly: true,
-      sameSite: COOKIE_SAME_SITE,
-      secure: isProduction || COOKIE_SAME_SITE === "none",
-    });
+    if (shouldClearCookie) {
+      res.clearCookie("refreshToken", {
+        httpOnly: true,
+        sameSite: COOKIE_SAME_SITE,
+        secure: isProduction || COOKIE_SAME_SITE === "none",
+      });
+    }
 
     writeAuditLog({
       action: "logout",
@@ -178,6 +191,10 @@ const logout = async (req, res) => {
   } catch (error) {
     handleControllerError(res, error);
   }
+};
+
+const sessionEventsStream = (req, res) => {
+  return sessionEvents.subscribe(req.user.userID, req, res);
 };
 
 const googleLogin = async (req, res) => {
@@ -280,6 +297,7 @@ module.exports = {
   googleLogin,
   refresh,
   logout,
+  sessionEventsStream,
   forgotPassword,
   resetPassword,
 };
