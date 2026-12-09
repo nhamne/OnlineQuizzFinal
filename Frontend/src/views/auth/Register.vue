@@ -82,12 +82,47 @@
         </div>
 
         <button
-          :disabled="isLoading"
+          :disabled="isLoading || isGoogleLoading"
           class="flex items-center justify-center gap-1 w-full mt-6 py-3.5 rounded-xl text-white font-semibold bg-[#0369A1] hover:bg-[#005380] transition-colors duration-300 disabled:opacity-50 disabled:cursor-not-allowed"
           type="submit"
         >
           {{ isLoading ? 'Đang xử lý...' : 'Tạo tài khoản' }}
           <Icon :name="isLoading ? 'loading' : 'arrow-right'" color="white" size="22" />
+        </button>
+
+        <!-- Divider -->
+        <div class="flex items-center gap-3 my-4">
+          <div class="flex-1 h-px bg-gray-200"></div>
+          <span class="text-xs text-gray-400 uppercase font-medium">hoặc</span>
+          <div class="flex-1 h-px bg-gray-200"></div>
+        </div>
+
+        <!-- Google Sign-Up / Continue Button -->
+        <button
+          type="button"
+          :disabled="isLoading || isGoogleLoading"
+          @click="handleGoogleRegister"
+          class="w-full py-3 px-4 rounded-xl border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 font-semibold text-sm flex items-center justify-center gap-3 shadow-2xs transition-all cursor-pointer disabled:opacity-50"
+        >
+          <svg class="w-5 h-5 shrink-0" viewBox="0 0 48 48" aria-hidden="true">
+            <path
+              fill="#EA4335"
+              d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+            />
+            <path
+              fill="#4285F4"
+              d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+            />
+            <path
+              fill="#FBBC05"
+              d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+            />
+            <path
+              fill="#34A853"
+              d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+            />
+          </svg>
+          <span>{{ isGoogleLoading ? 'Đang kết nối Google...' : 'Tiếp tục với Google' }}</span>
         </button>
       </form>
       <div class="mt-5 flex justify-center items-center gap-2 text-sm">
@@ -100,6 +135,44 @@
         Nền tảng thi trực tuyến
       </div>
     </div>
+
+    <!-- Popup Xác thực 2FA nếu tài khoản Google đã tồn tại và có bật 2FA -->
+    <Popup
+      v-model="is2FAModalOpen"
+      title="Xác thực 2 lớp (2FA)"
+      desc="Tài khoản này đã kích hoạt Google Authenticator. Nhập mã 6 chữ số để tiếp tục."
+      width="440px"
+      icon="check-shield"
+      :btnAcceptText="isVerifying2FA ? 'Đang xác thực...' : 'Xác nhận'"
+      @accept="handleVerify2FA"
+      @cancel="pending2FA = null"
+    >
+      <template #custom-body>
+        <div class="p-5 sm:p-6 space-y-4">
+          <div class="text-xs text-gray-500">
+            Tài khoản: <strong class="text-gray-800">{{ pending2FA?.email }}</strong>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold uppercase tracking-wider text-gray-700 mb-1.5">
+              Mã xác thực 6 chữ số <span class="text-red-500">*</span>
+            </label>
+            <input
+              v-model="login2FACode"
+              type="text"
+              inputmode="numeric"
+              maxlength="6"
+              autocomplete="one-time-code"
+              placeholder="000000"
+              class="w-full px-4 py-3 text-center text-2xl font-bold tracking-[0.45em] border border-gray-300 rounded-xl outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 tabular-nums"
+              @keyup.enter="handleVerify2FA"
+            />
+          </div>
+          <p v-if="login2FAError" class="text-xs font-medium text-red-600">
+            {{ login2FAError }}
+          </p>
+        </div>
+      </template>
+    </Popup>
   </div>
 </template>
 
@@ -107,22 +180,32 @@
 import Icon from '@/components/custom/Icon.vue'
 import Input from '@/components/custom/Input.vue'
 import PasswordStrengthMeter from '@/components/custom/PasswordStrengthMeter.vue'
+import Popup from '@/components/custom/Popup.vue'
 import ToastMessage from '@/components/custom/ToastMessage.vue'
 import { validatePasswordByRole } from '@/utils/passwordPolicy'
-import { type Ref, inject, ref, watch } from 'vue'
-import { registerApi } from '@/api/auth.api'
+import { loadGoogleGsiScript } from '@/utils/googleGsi'
+import { type Ref, inject, onMounted, ref, watch } from 'vue'
+import { googleLoginApi, registerApi, verifyAdmin2FALoginApi } from '@/api/auth.api'
+import { useAuthStore } from '@/stores/authStore'
 import { useRouter } from 'vue-router'
 
 const router = useRouter()
+const authStore = useAuthStore()
 
 const fullName = ref('')
 const email = ref('')
 const password = ref('')
 const confirmPassword = ref('')
 const isLoading = ref(false)
+const isGoogleLoading = ref(false)
 const errorMessage = ref('')
 const currentRole = inject<Ref<'student' | 'teacher'>>('authrole')
 const isOpenToastMessage = ref(false)
+const is2FAModalOpen = ref(false)
+const pending2FA = ref<{ tempToken: string; email: string } | null>(null)
+const login2FACode = ref('')
+const login2FAError = ref('')
+const isVerifying2FA = ref(false)
 
 if (currentRole) {
   watch(currentRole, () => {
@@ -157,4 +240,105 @@ const handleRegister = async () => {
     isLoading.value = false
   }
 }
+
+const handleGoogleRegister = async () => {
+  errorMessage.value = ''
+  const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
+  if (!clientId) {
+    errorMessage.value =
+      'Chưa cấu hình VITE_GOOGLE_CLIENT_ID để sử dụng Tiếp tục với Google.'
+    return
+  }
+
+  isGoogleLoading.value = true
+  try {
+    const googleObj = (window as any).google?.accounts?.oauth2
+      ? (window as any).google
+      : await loadGoogleGsiScript()
+    if (!googleObj?.accounts?.oauth2) {
+      throw new Error(
+        'Thư viện Google Sign-In chưa tải xong. Vui lòng kiểm tra kết nối mạng và thử lại.',
+      )
+    }
+
+    const tokenClient = googleObj.accounts.oauth2.initTokenClient({
+      client_id: clientId,
+      scope: 'openid email profile',
+      callback: async (tokenResponse: any) => {
+        if (tokenResponse?.error || !tokenResponse?.access_token) {
+          isGoogleLoading.value = false
+          if (tokenResponse?.error !== 'access_denied') {
+            errorMessage.value = 'Xác thực Google không thành công. Vui lòng thử lại.'
+          }
+          return
+        }
+        try {
+          const data = await googleLoginApi(
+            tokenResponse.access_token,
+            currentRole?.value || 'student',
+            true,
+          )
+          if (data.requires2FA && data.tempToken) {
+            pending2FA.value = { tempToken: data.tempToken, email: data.email || '' }
+            login2FACode.value = ''
+            login2FAError.value = ''
+            is2FAModalOpen.value = true
+            return
+          }
+          authStore.setAuth(data.user, data.token, true)
+          if (data.user.role === 'teacher') {
+            router.push('/teacher/dashboard')
+          } else {
+            router.push('/student/dashboard')
+          }
+        } catch (err: any) {
+          errorMessage.value = err.message || 'Tiếp tục với Google thất bại'
+        } finally {
+          isGoogleLoading.value = false
+        }
+      },
+      error_callback: () => {
+        isGoogleLoading.value = false
+      },
+    })
+    tokenClient.requestAccessToken({ prompt: 'select_account' })
+  } catch (err: any) {
+    isGoogleLoading.value = false
+    errorMessage.value = err?.message || 'Không thể mở cửa sổ đăng nhập Google'
+  }
+}
+
+const handleVerify2FA = async () => {
+  if (!pending2FA.value || isVerifying2FA.value) return
+  const cleanCode = login2FACode.value.replace(/\s+/g, '')
+  if (!/^\d{6}$/.test(cleanCode)) {
+    login2FAError.value = 'Vui lòng nhập đủ mã 6 chữ số.'
+    return
+  }
+  isVerifying2FA.value = true
+  login2FAError.value = ''
+  try {
+    const res = await verifyAdmin2FALoginApi(pending2FA.value.tempToken, cleanCode)
+    is2FAModalOpen.value = false
+    pending2FA.value = null
+    authStore.setAuth(res.user, res.token, true)
+    if (res.user.role === 'teacher') {
+      router.push('/teacher/dashboard')
+    } else if (res.user.role === 'admin') {
+      router.push('/admin/dashboard')
+    } else {
+      router.push('/student/dashboard')
+    }
+  } catch (err: any) {
+    login2FAError.value = err.message || 'Mã xác thực 2FA không chính xác'
+  } finally {
+    isVerifying2FA.value = false
+  }
+}
+
+onMounted(() => {
+  if (import.meta.env.VITE_GOOGLE_CLIENT_ID) {
+    loadGoogleGsiScript().catch(() => {})
+  }
+})
 </script>

@@ -389,6 +389,14 @@ const googleLogin = async ({ accessToken, idToken, role, rememberMe = true }) =>
     throw new ApiError(400, "Email Google chưa được xác minh");
   }
 
+  const rawGooglePicture =
+    typeof profile?.picture === "string" && profile.picture.trim()
+      ? profile.picture.trim()
+      : null;
+  const googlePicture = rawGooglePicture
+    ? rawGooglePicture.replace(/=s\d+-c$/, "=s400-c")
+    : null;
+
   let user = await prisma.users.findUnique({ where: { email } });
 
   if (user) {
@@ -410,6 +418,13 @@ const googleLogin = async ({ accessToken, idToken, role, rememberMe = true }) =>
         `Tài khoản này là của ${roleName}. Vui lòng chuyển đúng tab đăng nhập.`,
       );
     }
+    // Tự động đồng bộ ảnh đại diện Google nếu tài khoản đã tồn tại nhưng chưa có ảnh đại diện
+    if (!user.avatar_url && googlePicture) {
+      user = await prisma.users.update({
+        where: { id: user.id },
+        data: { avatar_url: googlePicture },
+      });
+    }
   } else {
     const fullName =
       typeof profile.name === "string" && profile.name.trim()
@@ -429,10 +444,7 @@ const googleLogin = async ({ accessToken, idToken, role, rememberMe = true }) =>
         last_name,
         role: requestedRole,
         is_active: true,
-        avatar_url:
-          typeof profile.picture === "string" && profile.picture.trim()
-            ? profile.picture.trim().slice(0, 255)
-            : null,
+        avatar_url: googlePicture,
       },
     });
   }

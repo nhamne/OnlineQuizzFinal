@@ -41,29 +41,27 @@
         <div class="w-full px-5 sm:px-8 pb-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div class="flex items-start gap-4 relative z-10">
             <!-- Avatar -->
-            <div class="relative shrink-0 group -mt-12 sm:-mt-14">
+            <div class="relative shrink-0 -mt-12 sm:-mt-14">
               <div
-                @click="openMediaModal('avatar')"
-                title="Nhấn để đổi ảnh đại diện"
-                class="w-24 h-24 sm:w-28 sm:h-28 rounded-full border-4 border-white bg-primary text-white text-2xl sm:text-3xl font-bold flex items-center justify-center shadow-md overflow-hidden select-none cursor-pointer relative"
+                @click="openAvatarPreview"
+                :title="resolvedAvatarUrl ? 'Nhấn để xem ảnh đại diện' : ''"
+                :class="resolvedAvatarUrl ? 'cursor-pointer' : 'cursor-default'"
+                class="w-24 h-24 sm:w-28 sm:h-28 rounded-full border-4 border-white bg-primary text-white text-2xl sm:text-3xl font-bold flex items-center justify-center shadow-md overflow-hidden select-none relative"
               >
                 <img
                   v-if="resolvedAvatarUrl"
                   :src="resolvedAvatarUrl"
                   alt="Ảnh đại diện"
+                  referrerpolicy="no-referrer"
                   class="w-full h-full object-cover"
                 />
                 <span v-else>{{ userInitials }}</span>
-                <div
-                  class="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
-                >
-                  <Icon name="edit" size="22" color="white" />
-                </div>
               </div>
               <button
                 type="button"
-                @click="openMediaModal('avatar')"
+                @click.stop="openMediaModal('avatar')"
                 title="Đổi ảnh đại diện"
+                aria-label="Đổi ảnh đại diện"
                 class="absolute bottom-0 right-0 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white border border-gray-200 shadow-md flex items-center justify-center text-gray-700 hover:text-primary hover:bg-blue-50 transition-colors cursor-pointer"
               >
                 <Icon name="edit" size="16" />
@@ -84,6 +82,33 @@
           </Button>
         </div>
       </div>
+
+      <!-- Lightbox xem phóng to ảnh đại diện -->
+      <Teleport to="body">
+        <div
+          v-if="isAvatarPreviewOpen && resolvedAvatarUrl"
+          @click.self="isAvatarPreviewOpen = false"
+          class="fixed inset-0 z-[80] bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <button
+            type="button"
+            @click="isAvatarPreviewOpen = false"
+            aria-label="Đóng xem ảnh"
+            class="fixed top-4 right-4 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors cursor-pointer"
+          >
+            <Icon name="x" size="22" color="white" />
+          </button>
+          <div class="flex flex-col items-center gap-3 max-w-[92vw] max-h-[88vh]">
+            <img
+              :src="resolvedAvatarUrl"
+              :alt="`Ảnh đại diện của ${displayFullName}`"
+              referrerpolicy="no-referrer"
+              class="max-w-[90vw] max-h-[78vh] w-auto h-auto rounded-2xl shadow-2xl object-contain bg-black/20"
+            />
+            <span class="text-sm font-medium text-white/90">{{ displayFullName }}</span>
+          </div>
+        </div>
+      </Teleport>
 
       <!-- Popup tải & chỉnh sửa ảnh đại diện / ảnh bìa kiểu Zalo -->
       <ImageCropModal
@@ -323,7 +348,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import Button from '@/components/custom/Button.vue'
 import Icon from '@/components/custom/Icon.vue'
@@ -369,6 +394,7 @@ const isLoading = ref(true)
 const isSaving = ref(false)
 const isUploadingMedia = ref(false)
 const isMediaModalOpen = ref(false)
+const isAvatarPreviewOpen = ref(false)
 const mediaModalMode = ref<'avatar' | 'cover'>('avatar')
 
 const toastState = ref({
@@ -529,9 +555,25 @@ const fetchProfile = async () => {
   }
 }
 
+const handlePreviewKeydown = (e: KeyboardEvent) => {
+  if (e.key === 'Escape' && isAvatarPreviewOpen.value) {
+    isAvatarPreviewOpen.value = false
+  }
+}
+
 onMounted(() => {
   fetchProfile()
+  window.addEventListener('keydown', handlePreviewKeydown)
 })
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', handlePreviewKeydown)
+})
+
+const openAvatarPreview = () => {
+  if (!resolvedAvatarUrl.value) return
+  isAvatarPreviewOpen.value = true
+}
 
 const openMediaModal = (mode: 'avatar' | 'cover') => {
   mediaModalMode.value = mode

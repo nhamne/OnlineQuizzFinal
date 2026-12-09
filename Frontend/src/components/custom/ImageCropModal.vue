@@ -64,7 +64,7 @@
                 v-if="mode === 'avatar'"
                 class="w-32 h-32 rounded-full overflow-hidden border-4 border-primary/20 shadow-md"
               >
-                <img :src="currentImageUrl" alt="Ảnh đại diện hiện tại" class="w-full h-full object-cover" />
+                <img :src="currentImageUrl" alt="Ảnh đại diện hiện tại" referrerpolicy="no-referrer" class="w-full h-full object-cover" />
               </div>
               <div
                 v-else

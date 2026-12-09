@@ -23,6 +23,7 @@
             v-if="headerAvatarUrl"
             :src="headerAvatarUrl"
             alt="Avatar"
+            referrerpolicy="no-referrer"
             class="w-full h-full object-cover"
           />
           <Icon v-else name="user" size="24" />
