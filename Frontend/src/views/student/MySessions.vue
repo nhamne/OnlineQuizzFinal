@@ -1,223 +1,209 @@
 <template>
-  <div class="w-full h-full flex flex-col">
-    <div class="w-full flex items-center justify-between">
+  <div class="w-full h-full pb-8 sm:pb-10">
+    <div class="w-full flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
       <div class="flex flex-col gap-1">
-        <span class="text-3xl font-semibold text-primary-bg">Ca thi của tôi</span>
-        <span class="text-sm"
-          >Tổng số ca thi:
-          <span class="font-semibold text-black/80">{{ listSession.length }}</span></span
-        >
+        <span class="text-2xl sm:text-3xl font-semibold text-primary-bg">Ca thi của tôi</span>
+        <span class="text-sm text-gray-500">
+          Tổng số ca thi:
+          <span class="font-semibold text-black/80">{{ filteredSessions.length }}</span>
+        </span>
       </div>
-      <!--Tab-->
-      <div class="flex items-center bg-primary/5 w-28 rounded-3xl p-1 relative">
-        <div
-          class="absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-2xl bg-white transition-all duration-300 shadow"
-          :class="activeTab === 'table' ? 'translate-x-full' : 'translate-x-0'"
-        ></div>
-        <div
-          class="py-1.5 cursor-pointer flex-1 z-10 flex items-center justify-center text-sm font-medium hover:text-primary transition-all duration-300"
+
+      <!-- View Mode Switcher -->
+      <div class="flex items-center bg-white border border-gray-200 rounded-xl p-1">
+        <button
+          type="button"
           @click="activeTab = 'list'"
-          :class="activeTab === 'list' ? 'text-primary' : ''"
+          :class="activeTab === 'list' ? 'bg-primary text-white' : 'text-gray-500 hover:text-gray-800'"
+          class="px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
         >
-          <Icon name="list" size="20"></Icon>
-        </div>
-        <div
-          class="py-1.5 cursor-pointer flex-1 z-10 flex items-center justify-center text-sm font-medium hover:text-primary transition-all duration-300"
+          <Icon name="list" size="16" />
+          <span>Thẻ</span>
+        </button>
+        <button
+          type="button"
           @click="activeTab = 'table'"
-          :class="activeTab === 'table' ? 'text-primary' : ''"
+          :class="activeTab === 'table' ? 'bg-primary text-white' : 'text-gray-500 hover:text-gray-800'"
+          class="px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
         >
-          <Icon name="table" size="20"></Icon>
-        </div>
+          <Icon name="table" size="16" />
+          <span>Bảng</span>
+        </button>
       </div>
     </div>
+
+    <!-- Toolbar -->
     <div class="mt-4 w-full flex items-center justify-between gap-2 sm:gap-4">
-      <!-- Tìm kiếm -->
-      <Search
-        class="w-[45%] sm:w-auto sm:flex-1 min-w-0 sm:min-w-[200px]"
-        :placeholder="isMobile ? 'Tìm kiếm ' : 'Tìm kiếm lớp học, ca thi...'"
-      />
-
-      <!--Sắp xếp -->
+      <Search v-model="searchQuery" class="flex-1 min-w-0" placeholder="Tìm kiếm ca thi, lớp học..." />
       <DropdownFilter
-        class="flex-1 min-w-0 sm:w-52 lg:w-64 sm:flex-none"
+        class="w-36 sm:w-48 shrink-0"
         icon="slider"
-        v-model="selectedSort"
-        :list="listSort"
+        v-model="selectedStatus"
+        :list="listStatus"
       />
-
       <Button
         variant="secondary"
         custom-class="w-[42px] h-[42px] p-0 shrink-0 mt-2 flex items-center justify-center"
+        @click="resetFilters"
+        title="Tải lại"
       >
-        <Icon name="reload" size="20"></Icon>
+        <Icon name="reload" size="20" />
       </Button>
     </div>
 
-    <!--Danh sách ca thi-->
+    <div v-if="isLoading" class="mt-8 bg-white rounded-2xl p-12 text-center text-sm text-gray-400">
+      Đang tải danh sách ca thi...
+    </div>
+
     <div
-      v-if="activeTab === 'list'"
-      class="mt-4 sm:mt-6 lg:mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 w-full"
+      v-else-if="filteredSessions.length === 0"
+      class="mt-8 bg-white rounded-2xl p-12 text-center text-sm text-gray-400 shadow-sm"
+    >
+      {{ listSession.length === 0 ? 'Bạn chưa có ca thi nào được giao.' : 'Không tìm thấy ca thi phù hợp.' }}
+    </div>
+
+    <!-- Card View -->
+    <div
+      v-else-if="activeTab === 'list'"
+      class="mt-6 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5"
     >
       <div
-        @click="router.push(`/student/my-sessions/${item.id}`)"
-        v-for="item in listSession"
+        v-for="item in filteredSessions"
         :key="item.id"
-        class="p-5 sm:p-6 lg:p-8 bg-white rounded-xl border-t-10 cursor-pointer shadow-sm hover:shadow-lg transition-all duration-300 group"
-        :class="[item.status === 'finished' ? 'border-t-gray-500' : 'border-t-secondary']"
+        @click="router.push(`/student/my-sessions/${item.id}`)"
+        class="bg-white rounded-2xl border border-gray-200 p-5 shadow-xs hover:shadow-md hover:border-primary/40 hover:-translate-y-0.5 transition-all cursor-pointer flex flex-col gap-3"
       >
-        <div class="flex justify-between items-center gap-2">
-          <div
-            class="rounded-sm h-11 w-11 flex items-center justify-center shrink-0"
-            :class="[item.status === 'finished' ? 'bg-gray-300' : 'bg-secondary/15']"
-          >
-            <Icon
-              :name="
-                item.status === 'upcoming'
-                  ? 'hourglass'
-                  : item.status === 'ongoing'
-                    ? 'clock-dashed-half'
-                    : 'archive'
-              "
-              size="24"
-              :class="[item.status === 'finished' ? 'text-gray-600' : 'text-secondary']"
-            ></Icon>
+        <div class="flex items-start justify-between gap-2">
+          <div class="w-10 h-10 rounded-xl bg-blue-50 text-primary flex items-center justify-center shrink-0">
+            <Icon name="calendar-alt" size="20" />
           </div>
-          <div
-            class="px-3 py-1.5 text-[11px] uppercase font-bold rounded-full h-fit transition-all duration-200 shrink-0"
-            :class="[
-              item.status === 'finished'
-                ? 'text-gray-600 bg-gray-200'
-                : 'text-secondary bg-secondary/15',
-            ]"
+          <span
+            class="px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap"
+            :class="{
+              'bg-green-100 text-green-700': item.status === 'ongoing',
+              'bg-amber-100 text-amber-700': item.status === 'upcoming',
+              'bg-gray-100 text-gray-600': item.status === 'finished',
+            }"
           >
-            {{
-              item.status === 'upcoming'
-                ? 'Sắp diễn ra'
-                : item.status === 'ongoing'
-                  ? 'Đang diễn ra'
-                  : 'Đã kết thúc'
-            }}
+            {{ item.statusLabel }}
+          </span>
+        </div>
+
+        <div>
+          <h3 class="font-bold text-base text-gray-900 line-clamp-1">{{ item.nameSession }}</h3>
+          <p class="text-xs text-gray-500 mt-0.5">{{ item.nameClass }}</p>
+        </div>
+
+        <div class="text-xs text-gray-600 space-y-1 pt-2 border-t border-gray-100">
+          <div>Bắt đầu: <strong>{{ item.startAt }}</strong></div>
+          <div>Kết thúc: <strong>{{ item.finishAt }}</strong></div>
+          <div class="flex items-center justify-between pt-1">
+            <span>Thời lượng: <strong>{{ item.time }} phút</strong></span>
+            <span>Lượt làm: <strong>{{ item.attemptsUsed }}/{{ item.maxAttempts }}</strong></span>
           </div>
-        </div>
-        <h1 class="text-lg font-semibold mt-4 sm:mt-6 text-black/80 truncate">
-          {{ item.nameSession }}
-        </h1>
-        <p class="mt-1 sm:mt-2 text-sm text-gray-500 truncate">{{ item.nameClass }}</p>
-        <div class="flex items-center gap-3 mt-4 sm:mt-6 text-gray-600">
-          <Icon name="clock" size="20" class="shrink-0"></Icon>
-          <span class="text-sm font-medium">{{ item.startAt }}</span>
-        </div>
-        <div class="flex items-center gap-3 mt-3 text-gray-600">
-          <Icon name="calendar-event" size="20" class="shrink-0"></Icon>
-          <span class="text-sm font-medium">{{ item.finishAt }}</span>
-        </div>
-        <div class="flex items-center gap-3 mt-3 text-gray-600">
-          <Icon name="stopwatch" size="20" class="shrink-0"></Icon>
-          <span class="text-sm font-medium">{{ item.time }} phút</span>
         </div>
       </div>
+    </div>
+
+    <!-- Table View -->
+    <div v-else class="mt-6 bg-white rounded-2xl border border-gray-200 shadow-xs overflow-x-auto">
+      <table class="w-full min-w-[700px] text-left text-sm">
+        <thead class="bg-gray-50 text-xs uppercase text-gray-500 border-b border-gray-200">
+          <tr class="[&>th]:px-4 [&>th]:py-3">
+            <th>Tên ca thi</th>
+            <th>Lớp học</th>
+            <th>Bắt đầu</th>
+            <th>Thời lượng</th>
+            <th class="text-center">Lượt làm</th>
+            <th>Trạng thái</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="item in filteredSessions"
+            :key="item.id"
+            @click="router.push(`/student/my-sessions/${item.id}`)"
+            class="border-b border-gray-100 hover:bg-gray-50 cursor-pointer [&>td]:px-4 [&>td]:py-3"
+          >
+            <td class="font-semibold text-gray-900">{{ item.nameSession }}</td>
+            <td class="text-gray-600">{{ item.nameClass }}</td>
+            <td class="text-gray-600">{{ item.startAt }}</td>
+            <td class="text-gray-600">{{ item.time }} phút</td>
+            <td class="text-center font-medium">{{ item.attemptsUsed }}/{{ item.maxAttempts }}</td>
+            <td>
+              <span
+                class="px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap"
+                :class="{
+                  'bg-green-100 text-green-700': item.status === 'ongoing',
+                  'bg-amber-100 text-amber-700': item.status === 'upcoming',
+                  'bg-gray-100 text-gray-600': item.status === 'finished',
+                }"
+              >
+                {{ item.statusLabel }}
+              </span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
     </div>
   </div>
 </template>
 
-<script lang="ts" setup>
-import { ref, computed } from 'vue'
-import Button from '@/components/custom/Button.vue'
-import DropdownFilter from '@/components/custom/DropdownFilter.vue'
-import Search from '@/components/custom/Search.vue'
-import Icon from '@/components/custom/Icon.vue'
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { useWindowSize } from '@vueuse/core'
-
-const { width } = useWindowSize()
-const isMobile = computed(() => width.value < 768)
+import Button from '@/components/custom/Button.vue'
+import Search from '@/components/custom/Search.vue'
+import DropdownFilter from '@/components/custom/DropdownFilter.vue'
+import Icon from '@/components/custom/Icon.vue'
+import { getStudentSessionsApi, type StudentSessionItemDto } from '@/api/student.api'
 
 const router = useRouter()
 
-const activeTab = ref<'table' | 'list'>('list')
+const isLoading = ref(true)
+const activeTab = ref<'list' | 'table'>('list')
+const searchQuery = ref('')
+const selectedStatus = ref('all')
+const listSession = ref<StudentSessionItemDto[]>([])
 
-const selectedSort = ref<string>('')
-const listSort = [
-  {
-    key: 'all',
-    name: 'Tất cả trạng thái',
-  },
-  {
-    key: 'upcoming',
-    name: 'Sắp diễn ra',
-  },
-  {
-    key: 'ongoing',
-    name: 'Đang diễn ra',
-  },
-  {
-    key: 'finished',
-    name: 'Đã kết thúc',
-  },
+const listStatus = [
+  { key: 'all', name: 'Tất cả trạng thái' },
+  { key: 'upcoming', name: 'Sắp diễn ra' },
+  { key: 'ongoing', name: 'Đang diễn ra' },
+  { key: 'finished', name: 'Đã kết thúc' },
 ]
 
-interface Session {
-  id: number
-  nameSession: string
-  nameClass: string
-  startAt: string
-  finishAt: string
-  status: string
-  time: number
-  duration: number
+const fetchSessions = async () => {
+  isLoading.value = true
+  try {
+    listSession.value = await getStudentSessionsApi()
+  } finally {
+    isLoading.value = false
+  }
 }
 
-const listSession = ref<Session[]>([
-  {
-    id: 1,
-    nameSession: 'Lập trình C++',
-    nameClass: 'Lớp 12A1',
-    startAt: '2023-01-01 22:07',
-    finishAt: '2023-01-01 23:07',
-    status: 'upcoming',
-    time: 60,
-    duration: 60,
-  },
-  {
-    id: 2,
-    nameSession: 'Lập trình C++',
-    nameClass: 'Lớp 12A1',
-    startAt: '2023-01-01 22:07',
-    finishAt: '2023-01-01 23:07',
-    status: 'ongoing',
-    time: 60,
-    duration: 60,
-  },
-  {
-    id: 3,
-    nameSession: 'Lập trình C++',
-    nameClass: 'Lớp 12A1',
-    startAt: '2023-01-01 22:07',
-    finishAt: '2023-01-01 23:07',
-    status: 'finished',
-    time: 60,
-    duration: 60,
-  },
-  {
-    id: 4,
-    nameSession: 'Lập trình C++',
-    nameClass: 'Lớp 12A1',
-    startAt: '2023-01-01 22:07',
-    finishAt: '2023-01-01 23:07',
-    status: 'ongoing',
-    time: 60,
-    duration: 60,
-  },
-])
+onMounted(() => {
+  fetchSessions()
+})
 
-const handleViewSession = (session: Session) => {
-  if (session.status === 'ongoing') {
-    router.push({
-      name: 'student-take-exam',
-      params: {
-        id: session.id,
-      },
-    })
-  }
+const filteredSessions = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  return listSession.value.filter((s) => {
+    if (selectedStatus.value !== 'all' && s.status !== selectedStatus.value) return false
+    if (q) {
+      return (
+        s.nameSession.toLowerCase().includes(q) ||
+        s.nameClass.toLowerCase().includes(q) ||
+        s.examName.toLowerCase().includes(q)
+      )
+    }
+    return true
+  })
+})
+
+const resetFilters = () => {
+  searchQuery.value = ''
+  selectedStatus.value = 'all'
+  fetchSessions()
 }
 </script>

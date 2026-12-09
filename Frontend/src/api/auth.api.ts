@@ -1,29 +1,107 @@
-export const loginApi = async (email: string, password: string) =>{
-    const respone = await fetch('http://localhost:3000/api/auth/login', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        // hàm fetch không thể gửi trực tiếp 1 obj qua mạng internet nên phải ép kiểu (stringify) thành 1 chuỗi string
-        body: JSON.stringify({email, password})
-    });
-    // json(): hàm convert dữ liệu JSON thành object
-    const data = await respone.json();
-    if(!respone.ok) {
-        throw new Error(data.message || 'Login failed');
-    }
+import { API_BASE } from './config'
 
-    return data;
+const API_AUTH_BASE = `${API_BASE}/auth`
+
+const parseJsonResponse = async (response: Response, fallbackError: string) => {
+  const text = await response.text()
+  let data: any = {}
+  try {
+    data = text ? JSON.parse(text) : {}
+  } catch {
+    throw new Error(
+      `Máy chủ phản hồi không đúng định dạng (${response.status} ${response.statusText || 'Error'})`,
+    )
+  }
+
+  if (!response.ok) {
+    throw new Error(data.message || `${fallbackError} (Mã lỗi ${response.status})`)
+  }
+
+  return data
 }
 
-export const registerApi = async (email: string, password: string, fullName: string, role: string) => {
-    const respone = await fetch('http://localhost:3000/api/auth/register', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({email, password, fullName, role})
-    });
+export const loginApi = async (email: string, password: string, rememberMe = false) => {
+  const response = await fetch(`${API_AUTH_BASE}/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ email, password, rememberMe }),
+  })
+  return parseJsonResponse(response, 'Đăng nhập thất bại')
+}
 
-    const data = await respone.json();
-    if(!respone.ok){
-        throw new Error(data.message || 'Register failed') ;
-    }
-    return data;
+export const verifyAdmin2FALoginApi = async (tempToken: string, code: string) => {
+  const response = await fetch(`${API_AUTH_BASE}/login/2fa`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ tempToken, code }),
+  })
+  return parseJsonResponse(response, 'Xác thực 2FA thất bại')
+}
+
+export const registerApi = async (
+  email: string,
+  password: string,
+  fullName: string,
+  role: string,
+) => {
+  const response = await fetch(`${API_AUTH_BASE}/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password, fullName, role }),
+  })
+  return parseJsonResponse(response, 'Đăng ký thất bại')
+}
+
+export const refreshTokenApi = async () => {
+  const response = await fetch(`${API_AUTH_BASE}/refresh`, {
+    method: 'POST',
+    credentials: 'include',
+  })
+  return parseJsonResponse(response, 'Làm mới phiên đăng nhập thất bại')
+}
+
+export const logoutApi = async () => {
+  const response = await fetch(`${API_AUTH_BASE}/logout`, {
+    method: 'POST',
+    credentials: 'include',
+  })
+  return parseJsonResponse(response, 'Đăng xuất thất bại')
+}
+
+export const googleLoginApi = async (
+  accessToken: string,
+  role: string,
+  rememberMe = true,
+) => {
+  const response = await fetch(`${API_AUTH_BASE}/google`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ accessToken, role, rememberMe }),
+  })
+  return parseJsonResponse(response, 'Đăng nhập bằng Google thất bại')
+}
+
+export const forgotPasswordApi = async (email: string) => {
+  const response = await fetch(`${API_AUTH_BASE}/forgot-password`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email }),
+  })
+  return parseJsonResponse(response, 'Không thể gửi mã xác nhận')
+}
+
+export const resetPasswordApi = async (
+  email: string,
+  otp: string,
+  newPassword: string,
+) => {
+  const response = await fetch(`${API_AUTH_BASE}/reset-password`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, otp, newPassword }),
+  })
+  return parseJsonResponse(response, 'Đặt lại mật khẩu thất bại')
 }

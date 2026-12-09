@@ -5,6 +5,9 @@
         <th class="w-12 p-4 text-center">
           <input
             type="checkbox"
+            :checked="isAllSelected"
+            :indeterminate.prop="isSomeSelected"
+            @change="toggleSelectAll"
             class="w-4 h-4 cursor-pointer accent-primary rounded border-gray-300"
           />
         </th>
@@ -20,11 +23,13 @@
         v-for="(item, index) in listBody"
         :key="item.id"
         class="hover:bg-primary/5 [&>td]:px-2 cursor-pointer transition-all duration-200"
-        :class="customClassBody"
+        :class="[customClassBody, selectedIds.includes(item.id) ? 'bg-blue-50/70' : '']"
       >
-        <td class="w-12 p-4 text-center">
+        <td class="w-12 p-4 text-center" @click.stop>
           <input
             type="checkbox"
+            :checked="selectedIds.includes(item.id)"
+            @change="toggleRow(item.id)"
             class="w-4 h-4 cursor-pointer accent-primary rounded border-gray-300"
           />
         </td>
@@ -37,7 +42,6 @@
           class="py-4 text-medium text-black/80"
           :class="col.tdClass"
         >
-          <!-- <slot v-if="col.isAction" name="custom-td" :item="item"> </slot> -->
           <slot :name="col.key" :item="item">
             <span>{{ item[col.key] }}</span>
           </slot>
@@ -48,8 +52,8 @@
 </template>
 
 <script setup lang="ts">
-import Icon from './Icon.vue'
-import Button from './Button.vue'
+import { computed } from 'vue'
+
 interface TableColumn {
   title: string
   key: string
@@ -62,15 +66,57 @@ interface TableData {
   [key: string]: any
 }
 
-const {
-  customClassTitle,
-  customClassBody,
-  listBody = [],
-  listTitle = [],
-} = defineProps<{
-  customClassTitle?: string
-  customClassBody?: string
-  listBody?: TableData[]
-  listTitle?: TableColumn[]
+const props = withDefaults(
+  defineProps<{
+    customClassTitle?: string
+    customClassBody?: string
+    listBody?: TableData[]
+    listTitle?: TableColumn[]
+    selectedIds?: number[]
+  }>(),
+  {
+    listBody: () => [],
+    listTitle: () => [],
+    selectedIds: () => [],
+  },
+)
+
+const emit = defineEmits<{
+  'update:selectedIds': [ids: number[]]
 }>()
+
+const isAllSelected = computed(
+  () =>
+    props.listBody.length > 0 &&
+    props.listBody.every((item) => props.selectedIds.includes(item.id)),
+)
+
+const isSomeSelected = computed(
+  () =>
+    props.listBody.some((item) => props.selectedIds.includes(item.id)) && !isAllSelected.value,
+)
+
+const toggleSelectAll = () => {
+  if (isAllSelected.value) {
+    const visibleIds = new Set(props.listBody.map((item) => item.id))
+    emit(
+      'update:selectedIds',
+      props.selectedIds.filter((id) => !visibleIds.has(id)),
+    )
+  } else {
+    const merged = Array.from(new Set([...props.selectedIds, ...props.listBody.map((i) => i.id)]))
+    emit('update:selectedIds', merged)
+  }
+}
+
+const toggleRow = (id: number) => {
+  if (props.selectedIds.includes(id)) {
+    emit(
+      'update:selectedIds',
+      props.selectedIds.filter((x) => x !== id),
+    )
+  } else {
+    emit('update:selectedIds', [...props.selectedIds, id])
+  }
+}
 </script>

@@ -23,6 +23,7 @@ build/
 
 # Uploads & Temp
 uploads/
+*.traineddata
 temp/
 tmp/
 .temp/

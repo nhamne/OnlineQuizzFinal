@@ -50,18 +50,25 @@
     <!-- Main 2-Column Layout -->
     <div class="grid grid-cols-1 lg:grid-cols-[300px_1fr] xl:grid-cols-[330px_1fr] gap-5 items-start">
       <!-- CỘT TRÁI (3 & 4): Môn học & Nội dung kiến thức -->
-      <div class="bg-white rounded-2xl border border-gray-200/80 p-4 sm:p-5 shadow-xs flex flex-col gap-4">
+      <div class="bg-white rounded-2xl border border-gray-200/80 p-4 sm:p-5 shadow-xs flex flex-col gap-4 min-w-0">
         <!-- 3. Môn học dropdown -->
         <div>
           <label class="text-xs font-bold text-gray-700 block mb-1.5 uppercase tracking-wide">
             Môn học
           </label>
           <DropdownFilter
+            v-if="listSubjects.length > 0"
             v-model="selectedSubjectKey"
             :list="listSubjects"
             icon="book"
             class="w-full"
           />
+          <div
+            v-else
+            class="mt-1 p-2.5 rounded-lg border border-dashed border-amber-300 bg-amber-50/70 text-xs text-amber-800"
+          >
+            {{ isLoadingMatrix ? 'Đang tải môn học...' : 'Chưa có môn học nào trong ngân hàng câu hỏi.' }}
+          </div>
         </div>
 
         <!-- 4. Nội dung kiến thức (Danh sách chương/bài học) -->
@@ -119,7 +126,7 @@
       </div>
 
       <!-- CỘT PHẢI (5, 6, 7, 8, 9, 10): Tên đề thi, Thời gian, Ma trận đề thi -->
-      <div class="bg-white rounded-2xl border border-gray-200/80 p-4 sm:p-6 shadow-xs flex flex-col gap-5">
+      <div class="bg-white rounded-2xl border border-gray-200/80 p-4 sm:p-6 shadow-xs flex flex-col gap-5 min-w-0">
         <!-- 5 & 6: Hàng thông tin Tên đề thi và Thời gian -->
         <div class="grid grid-cols-1 sm:grid-cols-[1fr_180px] gap-3.5 sm:gap-4 items-end">
           <!-- 5. Tên đề thi -->
@@ -150,11 +157,26 @@
         </div>
 
         <!-- 7. Ma trận đề thi Section -->
-        <div class="flex flex-col">
-          <div class="flex items-center justify-between mb-3">
+        <div class="flex flex-col min-w-0">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
             <h2 class="text-base font-bold text-[#0F172A]">Ma trận đề thi</h2>
-            <div class="text-xs font-semibold text-gray-500">
-              Tổng số câu hỏi: <span class="text-primary font-bold text-sm">{{ grandTotal }}</span> câu
+            <div class="flex flex-wrap items-center gap-3 text-xs font-semibold text-gray-500">
+              <div class="flex items-center gap-1.5">
+                <span>Thang điểm:</span>
+                <input
+                  v-model.number="totalScore"
+                  type="number"
+                  min="1"
+                  step="1"
+                  class="w-14 px-2 py-0.5 text-xs font-bold text-center border border-gray-300 rounded-md outline-none focus:border-primary text-gray-800"
+                />
+                <span v-if="grandTotal > 0" class="text-[11px] text-emerald-600">
+                  (~{{ Number((totalScore / grandTotal).toFixed(2)) }}đ/câu)
+                </span>
+              </div>
+              <div>
+                Tổng số câu hỏi: <span class="text-primary font-bold text-sm">{{ grandTotal }}</span> câu
+              </div>
             </div>
           </div>
 
@@ -306,7 +328,7 @@
                     <button
                       type="button"
                       @click="removeRow(row.id)"
-                      class="text-red-400 hover:text-red-600 hover:bg-red-50 p-1.5 rounded-lg transition-colors cursor-pointer"
+                      class="w-8 h-8 inline-flex items-center justify-center shrink-0 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
                       title="Xóa chương này khỏi ma trận"
                     >
                       <Icon name="trash" size="16" />
@@ -432,7 +454,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import Button from '@/components/custom/Button.vue'
 import Input from '@/components/custom/Input.vue'
@@ -440,13 +462,21 @@ import Icon from '@/components/custom/Icon.vue'
 import DropdownFilter from '@/components/custom/DropdownFilter.vue'
 import Popup from '@/components/custom/Popup.vue'
 import ToastMessage from '@/components/custom/ToastMessage.vue'
+import {
+  createExamFromBankApi,
+  getExamBankMatrixApi,
+  type BankSubjectMatrixDto,
+} from '@/api/exam.api'
 
 const router = useRouter()
 
 // Top form fields
-const nameExam = ref<string>('Test')
+const nameExam = ref<string>('')
 const duration = ref<number | string>(45)
-const selectedSubjectKey = ref<string>('cpp')
+const totalScore = ref<number>(10)
+const selectedSubjectKey = ref<string>('')
+const isLoadingMatrix = ref<boolean>(false)
+const isSubmitting = ref<boolean>(false)
 
 // Modal preview & Toast state
 const isOpenPreview = ref<boolean>(false)
@@ -455,21 +485,9 @@ const toastType = ref<'warning' | 'success'>('warning')
 const toastTitle = ref<string>('')
 const toastMessage = ref<string>('')
 
-// Danh sách các môn học
-const listSubjects = [
-  { key: 'cpp', name: 'Lập trình C++' },
-  { key: 'java', name: 'Lập trình Java cơ bản' },
-  { key: 'network', name: 'Mạng máy tính' },
-  { key: 'ml', name: 'Học máy nâng cao' },
-  { key: 'win', name: 'Lập trình Windows' },
-]
-
-const currentSubjectName = computed(() => {
-  return listSubjects.find((s) => s.key === selectedSubjectKey.value)?.name || 'Lập trình C++'
-})
-
 interface ChapterData {
   id: string
+  chapterId: number
   name: string
   bank: {
     easy: number
@@ -479,92 +497,20 @@ interface ChapterData {
   }
 }
 
-const subjectChaptersMap: Record<string, ChapterData[]> = {
-  cpp: [
-    {
-      id: 'cpp-1',
-      name: 'Chương 1: Tổng quan',
-      bank: { easy: 1, medium: 0, hard: 0, veryHard: 0 },
-    },
-    {
-      id: 'cpp-2',
-      name: 'Chương 2: Biến và toán tử',
-      bank: { easy: 10, medium: 7, hard: 4, veryHard: 2 },
-    },
-    {
-      id: 'cpp-3',
-      name: 'Chương 3: Cấu trúc điều khiển',
-      bank: { easy: 12, medium: 10, hard: 7, veryHard: 4 },
-    },
-    {
-      id: 'cpp-4',
-      name: 'Chương 4: Con trỏ',
-      bank: { easy: 8, medium: 11, hard: 8, veryHard: 5 },
-    },
-    {
-      id: 'cpp-5',
-      name: 'Chương 5: OOP',
-      bank: { easy: 11, medium: 13, hard: 9, veryHard: 7 },
-    },
-    {
-      id: 'cpp-6',
-      name: 'Chương 6: Xử lý chuỗi',
-      bank: { easy: 6, medium: 5, hard: 4, veryHard: 2 },
-    },
-  ],
-  java: [
-    {
-      id: 'java-1',
-      name: 'Chương 1: Cú pháp Java cơ bản',
-      bank: { easy: 12, medium: 10, hard: 5, veryHard: 2 },
-    },
-    {
-      id: 'java-2',
-      name: 'Chương 2: Lập trình hướng đối tượng trong Java',
-      bank: { easy: 15, medium: 13, hard: 8, veryHard: 5 },
-    },
-    {
-      id: 'java-3',
-      name: 'Chương 3: Java Collections Framework',
-      bank: { easy: 10, medium: 9, hard: 6, veryHard: 4 },
-    },
-  ],
-  network: [
-    {
-      id: 'net-1',
-      name: 'Chương 1: Tổng quan mô hình OSI & TCP/IP',
-      bank: { easy: 15, medium: 10, hard: 6, veryHard: 3 },
-    },
-    {
-      id: 'net-2',
-      name: 'Chương 2: Tầng Giao vận (Transport Layer)',
-      bank: { easy: 12, medium: 10, hard: 8, veryHard: 4 },
-    },
-  ],
-  ml: [
-    {
-      id: 'ml-1',
-      name: 'Chương 1: Hồi quy tuyến tính (Linear Regression)',
-      bank: { easy: 10, medium: 8, hard: 5, veryHard: 3 },
-    },
-    {
-      id: 'ml-2',
-      name: 'Chương 2: Phân loại & Cây quyết định',
-      bank: { easy: 12, medium: 10, hard: 7, veryHard: 4 },
-    },
-  ],
-  win: [
-    {
-      id: 'win-1',
-      name: 'Chương 1: Thiết kế giao diện Windows Forms',
-      bank: { easy: 12, medium: 9, hard: 5, veryHard: 2 },
-    },
-  ],
-}
+const subjectMatrixList = ref<BankSubjectMatrixDto[]>([])
+
+const listSubjects = computed(() =>
+  subjectMatrixList.value.map((s) => ({ key: s.key, name: s.name })),
+)
+
+const currentSubjectName = computed(() => {
+  return listSubjects.value.find((s) => s.key === selectedSubjectKey.value)?.name || ''
+})
 
 // Danh sách chương của môn hiện tại
-const currentChapters = computed(() => {
-  return subjectChaptersMap[selectedSubjectKey.value] || []
+const currentChapters = computed<ChapterData[]>(() => {
+  const found = subjectMatrixList.value.find((s) => s.key === selectedSubjectKey.value)
+  return found ? found.chapters : []
 })
 
 // Hàng dữ liệu ma trận (các chương được chọn)
@@ -579,7 +525,6 @@ interface MatrixRow extends ChapterData {
 
 const matrixRows = ref<MatrixRow[]>([])
 
-// Khởi tạo hàng mẫu mặc định giống ảnh (Chương 1: Tổng quan với 1 câu Nhận biết)
 const initDefaultRows = () => {
   const ch1 = currentChapters.value[0]
   if (ch1) {
@@ -587,7 +532,7 @@ const initDefaultRows = () => {
       {
         ...ch1,
         questions: {
-          easy: 1,
+          easy: ch1.bank.easy > 0 ? 1 : '',
           medium: '',
           hard: '',
           veryHard: '',
@@ -599,11 +544,27 @@ const initDefaultRows = () => {
   }
 }
 
-// Tự động khởi tạo khi load trang hoặc khi đổi môn học
-initDefaultRows()
-
 watch(selectedSubjectKey, () => {
   initDefaultRows()
+})
+
+const fetchBankMatrix = async () => {
+  isLoadingMatrix.value = true
+  try {
+    subjectMatrixList.value = await getExamBankMatrixApi()
+    if (subjectMatrixList.value[0]) {
+      selectedSubjectKey.value = subjectMatrixList.value[0].key
+      initDefaultRows()
+    }
+  } catch (error: any) {
+    showToast('warning', 'Lỗi tải ngân hàng', error.message || 'Không thể tải dữ liệu ngân hàng câu hỏi')
+  } finally {
+    isLoadingMatrix.value = false
+  }
+}
+
+onMounted(() => {
+  fetchBankMatrix()
 })
 
 // Kiểm tra chương đã được thêm vào ma trận chưa
@@ -729,19 +690,13 @@ const previewSampleQuestions = computed<PreviewQuestion[]>(() => {
   return list
 })
 
-// Lưu nháp
-const handleSaveDraft = () => {
-  if (!nameExam.value.trim()) {
-    showToast('warning', 'Thiếu thông tin', 'Vui lòng nhập tên đề thi trước khi lưu nháp.')
-    return
-  }
-  showToast('success', 'Đã lưu nháp', 'Bản nháp cấu trúc ma trận đề thi đã được lưu thành công.')
-}
-
-// Tạo đề thi
-const handleCreateExam = () => {
+const submitExamFromBank = async (isPublic: boolean) => {
   if (!nameExam.value.trim()) {
     showToast('warning', 'Thiếu thông tin', 'Vui lòng nhập tên đề thi!')
+    return
+  }
+  if (!selectedSubjectKey.value) {
+    showToast('warning', 'Thiếu môn học', 'Vui lòng chọn môn học!')
     return
   }
   if (!duration.value || Number(duration.value) <= 0) {
@@ -756,13 +711,49 @@ const handleCreateExam = () => {
     showToast('warning', 'Chưa nhập số câu', 'Vui lòng nhập số câu hỏi cho ít nhất một chương!')
     return
   }
+  if (isSubmitting.value) return
 
-  isOpenPreview.value = false
-  showToast('success', 'Thành công', `Đã tạo đề thi '${nameExam.value}' gồm ${grandTotal.value} câu hỏi từ ngân hàng!`)
-  setTimeout(() => {
-    router.push('/teacher/exam-manage')
-  }, 1200)
+  isSubmitting.value = true
+  try {
+    await createExamFromBankApi({
+      name: nameExam.value.trim(),
+      subjectId: Number(selectedSubjectKey.value),
+      duration: Number(duration.value),
+      totalScore: Number(totalScore.value) || 10,
+      isPublic,
+      matrix: matrixRows.value.map((r) => ({
+        chapterId: r.chapterId,
+        chapterName: r.name,
+        easy: Number(r.questions.easy) || 0,
+        medium: Number(r.questions.medium) || 0,
+        hard: Number(r.questions.hard) || 0,
+        veryHard: Number(r.questions.veryHard) || 0,
+      })),
+    })
+
+    isOpenPreview.value = false
+    showToast(
+      'success',
+      'Thành công',
+      isPublic
+        ? `Đã tạo đề thi '${nameExam.value}' gồm ${grandTotal.value} câu hỏi từ ngân hàng!`
+        : `Đã lưu bản nháp đề thi '${nameExam.value}' (${grandTotal.value} câu)!`,
+    )
+    setTimeout(() => {
+      router.push('/teacher/exam-manage')
+    }, 900)
+  } catch (error: any) {
+    showToast('warning', 'Tạo đề thất bại', error.message || 'Không thể tạo đề thi từ ngân hàng')
+  } finally {
+    isSubmitting.value = false
+  }
 }
+
+// Lưu nháp
+const handleSaveDraft = () => submitExamFromBank(false)
+
+// Tạo đề thi
+const handleCreateExam = () => submitExamFromBank(true)
 
 const showToast = (type: 'warning' | 'success', title: string, message: string) => {
   toastType.value = type

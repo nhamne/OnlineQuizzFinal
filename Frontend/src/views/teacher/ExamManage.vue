@@ -1,63 +1,75 @@
 <template>
   <div class="w-full h-full pb-8 sm:pb-10">
-    <div class="w-full flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
-      <div class="flex flex-col gap-1">
-        <span class="text-2xl sm:text-3xl font-semibold text-primary-bg">Danh sách đề thi</span>
+    <Teleport to="body">
+      <ToastMessage
+        v-model="toastState.isOpen"
+        :type="toastState.type"
+        :label="toastState.label"
+        :content="toastState.content"
+        class="!fixed !top-5 !right-5 !z-[70]"
+      />
+    </Teleport>
+
+    <div class="w-full flex flex-col xl:flex-row justify-between items-start xl:items-center gap-3 sm:gap-4">
+      <div class="flex flex-col gap-1 shrink-0">
+        <span class="text-2xl sm:text-3xl font-semibold text-primary-bg whitespace-nowrap">
+          Danh sách đề thi
+        </span>
         <p class="text-xs sm:text-sm text-gray-500">Lưu trữ và quản lý hệ thống đề thi tập trung.</p>
       </div>
-      <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3 w-full lg:w-auto">
+      <div class="flex flex-wrap items-center gap-2 sm:gap-2.5 w-full xl:w-auto xl:justify-end">
         <Button
           icon="plus"
-          class="w-full sm:w-auto"
+          class="w-full sm:w-auto text-xs sm:text-sm whitespace-nowrap"
           @click="router.push('/teacher/exam-manage/create-exam')"
         >
           Tạo đề thi thủ công
         </Button>
-        <div class="flex items-center gap-2 w-full sm:w-auto">
-          <Button
-            variant="secondary"
-            icon="magic"
-            class="flex-1 sm:w-auto text-xs sm:text-sm whitespace-nowrap"
-            @click="router.push('/teacher/exam-manage/create-exam-file')"
-          >
-            <span class="hidden sm:inline">Tạo đề thi </span>từ file
-          </Button>
-          <Button
-            variant="secondary"
-            icon="database"
-            class="flex-1 sm:w-auto text-xs sm:text-sm whitespace-nowrap"
-            @click="router.push('/teacher/exam-manage/create-exam-question')"
-          >
-            <span class="hidden sm:inline">Tạo </span>từ ngân hàng<span class="hidden sm:inline"> câu hỏi</span>
-          </Button>
-        </div>
+        <Button
+          variant="secondary"
+          icon="magic"
+          class="flex-1 sm:flex-none sm:w-auto text-xs sm:text-sm whitespace-nowrap"
+          @click="router.push('/teacher/exam-manage/create-exam-file')"
+        >
+          <span class="hidden sm:inline">Tạo đề thi </span>từ file
+        </Button>
+        <Button
+          variant="secondary"
+          icon="database"
+          class="flex-1 sm:flex-none sm:w-auto text-xs sm:text-sm whitespace-nowrap"
+          @click="router.push('/teacher/exam-manage/create-exam-question')"
+        >
+          <span class="hidden sm:inline">Tạo </span>từ ngân hàng<span class="hidden sm:inline"> câu hỏi</span>
+        </Button>
       </div>
     </div>
 
     <!-- Thanh tìm kiếm & lọc & hành động -->
-    <div class="mt-4 sm:mt-6 w-full flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 sm:gap-3">
-      <!-- Row 1 trên mobile: Tìm kiếm + Nút reload -->
+    <div class="mt-4 sm:mt-6 w-full flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-2.5 sm:gap-3">
+      <!-- Tìm kiếm (+ Reload trên mobile) -->
       <div class="flex items-center gap-2 flex-1 min-w-0">
-        <Search placeholder="Tìm kiếm đề thi..." class="flex-1 min-w-0" />
+        <Search v-model="searchQuery" placeholder="Tìm kiếm đề thi..." class="flex-1 min-w-0" />
         <Button
           variant="secondary"
           custom-class="w-[42px] h-[42px] p-0 shrink-0 mt-2 flex items-center justify-center sm:hidden"
+          @click="resetFilters"
+          title="Tải lại"
         >
           <Icon name="reload" size="20"></Icon>
         </Button>
       </div>
 
-      <!-- Row 2 trên mobile: Lọc môn + Lọc trạng thái + Export/Settings + Reload trên desktop -->
-      <div class="flex items-center gap-2 shrink-0">
+      <!-- Lọc môn + Lọc trạng thái + Export/Settings + Reload -->
+      <div class="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
         <DropdownFilter
           icon="book"
-          class="flex-1 sm:w-40 lg:w-44 shrink-0 min-w-0"
+          class="flex-1 sm:w-44 lg:w-48 shrink-0 min-w-[140px]"
           v-model="selecedSubject"
           :list="listSubject"
         />
         <DropdownFilter
           icon="clock"
-          class="flex-1 sm:w-36 lg:w-40 shrink-0 min-w-0"
+          class="flex-1 sm:w-36 lg:w-40 shrink-0 min-w-[125px]"
           v-model="selecedStatus"
           :list="listStatus"
         />
@@ -68,11 +80,13 @@
             class="relative flex items-center border border-gray-300 bg-primary/5 h-10.5 rounded-lg"
           >
             <button
-              class="px-3 sm:px-4 flex items-center gap-1.5 justify-center h-full bg-white hover:bg-white/60 hover:text-primary/80 transition-colors duration-200 cursor-pointer rounded-l-lg"
-              title="Xuất file"
+              type="button"
+              @click="handleExportExamsCsv"
+              class="px-3 sm:px-3.5 flex items-center gap-1.5 justify-center h-full bg-white hover:bg-white/60 hover:text-primary/80 transition-colors duration-200 cursor-pointer rounded-l-lg whitespace-nowrap"
+              title="Xuất file CSV"
             >
-              <Icon name="download" size="20"></Icon>
-              <span class="text-sm font-medium hidden md:inline">Export file</span>
+              <Icon name="download" size="18"></Icon>
+              <span class="text-sm font-medium hidden sm:inline">Export file</span>
             </button>
             <DropdownFilter
               class="h-full static!"
@@ -81,12 +95,12 @@
               :list="listConfig"
               menu-class="!w-max !min-w-[195px] [&_span]:whitespace-nowrap right-0 top-full"
             >
-              <template #button="{ toggle, isOpen }">
+              <template #button="{ toggle }">
                 <div
                   @click="toggle"
                   class="flex items-center justify-center border-l border-gray-300 px-3 bg-white hover:bg-white/60 hover:text-primary/80 transition-colors duration-200 cursor-pointer rounded-r-lg h-full"
                 >
-                  <Icon name="settings" size="20"></Icon>
+                  <Icon name="settings" size="18"></Icon>
                 </div>
               </template>
             </DropdownFilter>
@@ -96,7 +110,9 @@
         <!-- Reload trên màn hình sm trở lên -->
         <Button
           variant="secondary"
-          custom-class="w-[42px] h-[42px] p-0 shrink-0 mt-2 hidden sm:flex items-center justify-center"
+          custom-class="w-[42px] h-[42px] p-0 shrink-0 mt-2 hidden sm:flex items-center justify-center cursor-pointer"
+          @click="resetFilters"
+          title="Tải lại"
         >
           <Icon name="reload" size="20"></Icon>
         </Button>
@@ -111,6 +127,8 @@
             <th class="w-12 text-center">
               <input
                 type="checkbox"
+                :checked="isAllSelected"
+                @change="toggleSelectAll"
                 class="w-4 h-4 cursor-pointer accent-primary rounded border-gray-300"
               />
             </th>
@@ -121,8 +139,19 @@
           </tr>
         </thead>
         <tbody>
+          <tr v-if="isLoading">
+            <td colspan="5" class="px-4 py-10 text-center text-sm text-gray-400">
+              Đang tải danh sách đề thi...
+            </td>
+          </tr>
+          <tr v-else-if="filteredExams.length === 0">
+            <td colspan="5" class="px-4 py-10 text-center text-sm text-gray-400">
+              {{ listExam.length === 0 ? 'Chưa có đề thi nào. Hãy tạo đề thi đầu tiên!' : 'Không tìm thấy đề thi phù hợp.' }}
+            </td>
+          </tr>
           <tr
-            v-for="item in listExam"
+            v-else
+            v-for="item in filteredExams"
             :key="item.id"
             @click="router.push(`/teacher/exam-manage/${item.id}`)"
             class="[&>td]:px-4 [&>td]:py-3 border-t border-gray-100 hover:bg-gray-50 transition-colors duration-200 cursor-pointer"
@@ -130,13 +159,17 @@
             <td class="w-12 text-center" @click.stop>
               <input
                 type="checkbox"
+                :checked="selectedIds.includes(item.id)"
+                @change="toggleSelectOne(item.id)"
                 class="w-4 h-4 cursor-pointer accent-primary rounded border-gray-300"
               />
             </td>
             <td>
               <div class="flex flex-col gap-0.5">
                 <span class="text-black/80 text-sm sm:text-base font-semibold whitespace-nowrap">{{ item.nameExam }}</span>
-                <span class="text-gray-400 text-[11px] sm:text-xs uppercase whitespace-nowrap">Thời gian thi: {{ item.time }}</span>
+                <span class="text-gray-400 text-[11px] sm:text-xs uppercase whitespace-nowrap">
+                  Thời gian thi: {{ item.time }} • {{ item.questionCount }} câu
+                </span>
               </div>
             </td>
             <td class="text-sm text-gray-600 font-normal whitespace-nowrap">{{ item.nameSubject }}</td>
@@ -155,21 +188,18 @@
               <div class="flex justify-end items-center gap-3">
                 <button
                   type="button"
-                  @click.stop="router.push(`/teacher/exam-manage/${item.id}`)"
+                  @click.stop="router.push({ path: `/teacher/exam-manage/${item.id}`, query: { edit: '1' } })"
                   class="text-gray-500 hover:text-primary transition-colors cursor-pointer"
-                  title="Xem chi tiết đề thi"
+                  title="Chỉnh sửa đề thi"
                 >
-                  <Icon name="eye" size="18"></Icon>
+                  <Icon name="edit" size="18"></Icon>
                 </button>
                 <button
                   type="button"
-                  @click.stop
-                  class="text-gray-500 hover:text-primary transition-colors cursor-pointer"
-                  title="Sao chép"
+                  @click.stop="handleDeleteExam(item.id)"
+                  class="text-gray-500 hover:text-red-500 transition-colors cursor-pointer"
+                  title="Xóa đề thi"
                 >
-                  <Icon name="copy" size="18"></Icon>
-                </button>
-                <button type="button" @click.stop="handleDeleteExam(item.id)" class="text-gray-500 hover:text-red-500 transition-colors cursor-pointer" title="Xóa">
                   <Icon name="trash" size="18"></Icon>
                 </button>
               </div>
@@ -182,23 +212,30 @@
     <PopupConfirm
       v-model="isOpen"
       variant="warning"
-      :message="`Bạn có chắc chắn muốn xóa đề thi ${nameExam} không?`"
+      :message="
+        isBulkDeleting
+          ? `Bạn có chắc chắn muốn xóa ${selectedIds.length} đề thi đã chọn không?`
+          : `Bạn có chắc chắn muốn xóa đề thi ${nameExam} không?`
+      "
       title="Xóa đề thi"
+      @confirm="confirmDeleteExam"
     ></PopupConfirm>
 
     <!-- Tổng quan trang -->
     <div class="mt-6 sm:mt-8 grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-5">
-      <div class="flex flex-col gap-1 sm:gap-2 bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-gray-200">
+      <div class="min-w-0 flex flex-col gap-1 sm:gap-2 bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-gray-200">
         <span class="text-sm sm:text-base text-gray-600">Tổng đề thi: </span>
-        <span class="text-black/80 font-bold text-xl sm:text-2xl">100</span>
+        <span class="text-black/80 font-bold text-xl sm:text-2xl">{{ examStats.totalExams }}</span>
       </div>
-      <div class="flex flex-col gap-1 sm:gap-2 bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-gray-200">
+      <div class="min-w-0 flex flex-col gap-1 sm:gap-2 bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-gray-200">
         <span class="text-sm sm:text-base text-gray-600">Phổ biến nhất: </span>
-        <span class="text-black/80 font-bold text-xl sm:text-2xl">Toán</span>
+        <span class="text-black/80 font-bold text-lg sm:text-xl lg:text-2xl truncate" :title="examStats.mostPopularSubject">
+          {{ examStats.mostPopularSubject }}
+        </span>
       </div>
-      <div class="flex flex-col gap-1 sm:gap-2 bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-gray-200">
+      <div class="min-w-0 flex flex-col gap-1 sm:gap-2 bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-gray-200">
         <span class="text-sm sm:text-base text-gray-600">Tổng số câu hỏi: </span>
-        <span class="text-black/80 font-bold text-xl sm:text-2xl">100</span>
+        <span class="text-black/80 font-bold text-xl sm:text-2xl">{{ examStats.totalQuestions }}</span>
       </div>
     </div>
   </div>
@@ -210,155 +247,202 @@ import Search from '@/components/custom/Search.vue'
 import DropdownFilter from '@/components/custom/DropdownFilter.vue'
 import Icon from '@/components/custom/Icon.vue'
 import PopupConfirm from '@/components/custom/PopupConfirm.vue'
+import ToastMessage from '@/components/custom/ToastMessage.vue'
 import { useRouter } from 'vue-router'
-import { ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import {
+  bulkDeleteExamsApi,
+  deleteExamApi,
+  getExamsApi,
+  type ExamItemDto,
+  type ExamStatsDto,
+} from '@/api/exam.api'
 
 const isOpen = ref(false)
 const router = useRouter()
-interface Exam {
-  id: number
-  nameExam?: string
-  nameSubject?: string
-  status?: string
-  time?: string
+
+const toastState = ref({
+  isOpen: false,
+  type: 'success' as 'info' | 'success' | 'warning' | 'error',
+  label: '',
+  content: '',
+})
+
+const showToast = (
+  type: 'info' | 'success' | 'warning' | 'error',
+  label: string,
+  content: string,
+) => {
+  toastState.value = { isOpen: true, type, label, content }
 }
 
+const searchQuery = ref('')
 const selecedSubject = ref('all')
 const selecedStatus = ref('all')
 const selecedSetting = ref('')
-
-const listSubject = [
-  {
-    key: 'all',
-    name: 'Tất cả các môn',
-  },
-  {
-    key: '001',
-    name: 'Lập trình Web nâng cao',
-  },
-  {
-    key: '002',
-    name: 'Trí tuệ nhân tạo',
-  },
-  {
-    key: '003',
-    name: 'Lập trình C++',
-  },
-  {
-    key: '004',
-    name: 'Lập trình C#',
-  },
-  {
-    key: '005',
-    name: 'Cấu trúc dữ liệu và giải thuật',
-  },
-]
-
-const listStatus = [
-  {
-    key: 'all',
-    name: 'Tất cả',
-  },
-  {
-    key: 'published',
-    name: 'Xuất bản',
-  },
-  {
-    key: 'draft',
-    name: 'Bản nháp',
-  },
-]
-
-const listExam = ref<Exam[]>([
-  {
-    id: 1,
-    nameExam: 'Đề thi 1',
-    nameSubject: 'Lập trình Web nâng cao',
-    status: 'Xuất bản',
-    time: '120 phút',
-  },
-  {
-    id: 2,
-    nameExam: 'Đề thi 2',
-    nameSubject: 'Trí tuệ nhân tạo',
-    status: 'Bản nháp',
-    time: '90 phút',
-  },
-  {
-    id: 3,
-    nameExam: 'Đề thi 3',
-    nameSubject: 'Lập trình C++',
-    status: 'Xuất bản',
-    time: '60 phút',
-  },
-  {
-    id: 4,
-    nameExam: 'Đề thi 4',
-    nameSubject: 'Lập trình C#',
-    status: 'Bản nháp',
-    time: '120 phút',
-  },
-  {
-    id: 5,
-    nameExam: 'Đề thi 5',
-    nameSubject: 'Cấu trúc dữ liệu và giải thuật',
-    status: 'Xuất bản',
-    time: '90 phút',
-  },
-  {
-    id: 6,
-    nameExam: 'Đề thi 6',
-    nameSubject: 'Lập trình Web nâng cao',
-    status: 'Bản nháp',
-    time: '60 phút',
-  },
-  {
-    id: 7,
-    nameExam: 'Đề thi 7',
-    nameSubject: 'Trí tuệ nhân tạo',
-    status: 'Xuất bản',
-    time: '120 phút',
-  },
-  {
-    id: 8,
-    nameExam: 'Đề thi 8',
-    nameSubject: 'Lập trình C++',
-    status: 'Bản nháp',
-    time: '90 phút',
-  },
-  {
-    id: 9,
-    nameExam: 'Đề thi 9',
-    nameSubject: 'Lập trình C#',
-    status: 'Xuất bản',
-    time: '60 phút',
-  },
-  {
-    id: 10,
-    nameExam: 'Đề thi 10',
-    nameSubject: 'Cấu trúc dữ liệu và giải thuật',
-    status: 'Bản nháp',
-    time: '120 phút',
-  },
-])
-
-const listConfig = ref([
-  {
-    key: 'delete',
-    name: 'Xóa mục đã chọn',
-    icon: 'trash',
-  },
-  {
-    key: 'copy',
-    name: 'Sao chép nhanh',
-    icon: 'copy',
-  },
-])
-
+const isLoading = ref(false)
+const selectedIds = ref<number[]>([])
+const deletingExamId = ref<number | null>(null)
+const isBulkDeleting = ref(false)
 const nameExam = ref('')
 
+const listExam = ref<ExamItemDto[]>([])
+const examStats = ref<ExamStatsDto>({
+  totalExams: 0,
+  mostPopularSubject: '-',
+  totalQuestions: 0,
+})
+
+const fetchExams = async () => {
+  isLoading.value = true
+  try {
+    const data = await getExamsApi()
+    listExam.value = data.exams || []
+    examStats.value = data.stats || {
+      totalExams: 0,
+      mostPopularSubject: '-',
+      totalQuestions: 0,
+    }
+  } catch (error: any) {
+    showToast('error', 'Tải dữ liệu thất bại', error.message || 'Không thể tải danh sách đề thi')
+  } finally {
+    isLoading.value = false
+  }
+}
+
+onMounted(() => {
+  fetchExams()
+})
+
+const listSubject = computed(() => {
+  const uniqueSubjects = Array.from(
+    new Set(listExam.value.map((e) => e.nameSubject).filter(Boolean)),
+  )
+  return [
+    { key: 'all', name: 'Tất cả các môn' },
+    ...uniqueSubjects.map((name) => ({ key: name, name })),
+  ]
+})
+
+const listStatus = [
+  { key: 'all', name: 'Tất cả' },
+  { key: 'published', name: 'Xuất bản' },
+  { key: 'draft', name: 'Bản nháp' },
+]
+
+const filteredExams = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  return listExam.value.filter((item) => {
+    if (selecedSubject.value !== 'all' && item.nameSubject !== selecedSubject.value) {
+      return false
+    }
+    if (selecedStatus.value === 'published' && !item.isPublic) {
+      return false
+    }
+    if (selecedStatus.value === 'draft' && item.isPublic) {
+      return false
+    }
+    if (q) {
+      const matchName = item.nameExam.toLowerCase().includes(q)
+      const matchSubj = item.nameSubject.toLowerCase().includes(q)
+      if (!matchName && !matchSubj) return false
+    }
+    return true
+  })
+})
+
+const resetFilters = () => {
+  searchQuery.value = ''
+  selecedSubject.value = 'all'
+  selecedStatus.value = 'all'
+  fetchExams()
+}
+
+const isAllSelected = computed(
+  () =>
+    filteredExams.value.length > 0 &&
+    filteredExams.value.every((item) => selectedIds.value.includes(item.id)),
+)
+
+const toggleSelectAll = () => {
+  if (isAllSelected.value) {
+    selectedIds.value = []
+  } else {
+    selectedIds.value = filteredExams.value.map((item) => item.id)
+  }
+}
+
+const toggleSelectOne = (id: number) => {
+  if (selectedIds.value.includes(id)) {
+    selectedIds.value = selectedIds.value.filter((item) => item !== id)
+  } else {
+    selectedIds.value.push(id)
+  }
+}
+
+const listConfig = ref([
+  { key: 'delete', name: 'Xóa mục đã chọn', icon: 'trash' },
+])
+
+watch(selecedSetting, async (action) => {
+  if (!action) return
+  selecedSetting.value = ''
+  if (selectedIds.value.length === 0) {
+    showToast('warning', 'Chưa chọn đề thi', 'Vui lòng tích chọn ít nhất 1 đề thi!')
+    return
+  }
+  if (action === 'delete') {
+    isBulkDeleting.value = true
+    isOpen.value = true
+  }
+})
+
 const handleDeleteExam = (id: number) => {
+  isBulkDeleting.value = false
+  deletingExamId.value = id
   nameExam.value = listExam.value.find((item) => item.id === id)?.nameExam || ''
   isOpen.value = true
+}
+
+const handleExportExamsCsv = () => {
+  const headers = ['STT', 'Tên đề thi', 'Môn học', 'Thời gian', 'Số câu hỏi', 'Trạng thái', 'Ngày tạo']
+  const rows = filteredExams.value.map((e, idx) => [
+    idx + 1,
+    `"${e.nameExam.replace(/"/g, '""')}"`,
+    `"${e.nameSubject.replace(/"/g, '""')}"`,
+    e.time,
+    e.questionCount,
+    e.status,
+    e.createdAt,
+  ])
+  const csvContent = '\uFEFF' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n')
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `danh-sach-de-thi-${new Date().toISOString().slice(0, 10)}.csv`
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
+  showToast('success', 'Thành công', 'Đã xuất danh sách đề thi ra file CSV!')
+}
+
+const confirmDeleteExam = async () => {
+  try {
+    if (isBulkDeleting.value) {
+      const res = await bulkDeleteExamsApi(selectedIds.value)
+      selectedIds.value = []
+      showToast('success', 'Đã xóa', `Đã xóa ${res.deletedCount} đề thi.`)
+    } else if (deletingExamId.value !== null) {
+      await deleteExamApi(deletingExamId.value)
+      selectedIds.value = selectedIds.value.filter((id) => id !== deletingExamId.value)
+      showToast('success', 'Đã xóa', `Đã xóa đề thi "${nameExam.value}".`)
+      deletingExamId.value = null
+    }
+    await fetchExams()
+  } catch (error: any) {
+    showToast('error', 'Xóa thất bại', error.message || 'Không thể xóa đề thi')
+  }
 }
 </script>

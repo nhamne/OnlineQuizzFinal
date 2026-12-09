@@ -1,0 +1,243 @@
+const fs = require("fs");
+const path = require("path");
+const prisma = require("../config/db");
+const bcrypt = require("bcrypt");
+const ApiError = require("../helpers/apiError");
+const { validatePasswordByRole } = require("../helpers/passwordPolicy");
+const { detectImageMime } = require("../helpers/fileSignature");
+const {
+  buildUserSecurityMeta,
+  assertPasswordNotReused,
+  recordPasswordHistoryTx,
+} = require("../helpers/passwordHistory");
+
+const MAX_MEDIA_BYTES = 500 * 1024; // 500KB sau giải mã Base64 để lưu bền vững vào DB trên PaaS
+
+const UPLOADS_USERS_DIR = path.join(__dirname, "../../uploads/users");
+const MIME_TO_EXT = {
+  "image/jpeg": "jpg",
+  "image/jpg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/gif": "gif",
+};
+
+const safeDeleteLocalUpload = (relativeUrl) => {
+  if (!relativeUrl || typeof relativeUrl !== "string") return;
+  if (!relativeUrl.startsWith("/uploads/users/")) return;
+  const filename = path.basename(relativeUrl);
+  const fullPath = path.join(UPLOADS_USERS_DIR, filename);
+  try {
+    if (fs.existsSync(fullPath)) {
+      fs.unlinkSync(fullPath);
+    }
+  } catch {
+    // Ignore file cleanup failure
+  }
+};
+
+const formatProfile = (user) => ({
+  id: user.id,
+  email: user.email,
+  first_name: user.first_name || "",
+  last_name: user.last_name || "",
+  fullName: [user.last_name, user.first_name].filter(Boolean).join(" ").trim() || user.email,
+  phone: user.phone || "",
+  role: user.role || "student",
+  birthday: user.birthday ? user.birthday.toISOString().slice(0, 10) : null,
+  gender: user.gender || "male",
+  avatar_url: user.avatar_url || null,
+  cover_url: user.cover_url || null,
+  is_active: user.is_active !== false,
+  created_at: user.created_at ? user.created_at.toISOString() : null,
+  ...buildUserSecurityMeta(user),
+});
+
+const getProfile = async (userId) => {
+  const user = await prisma.users.findUnique({
+    where: { id: Number(userId) },
+  });
+  if (!user) throw new ApiError(404, "Không tìm thấy người dùng");
+  return formatProfile(user);
+};
+
+const updateProfile = async (userId, payload) => {
+  const id = Number(userId);
+  const existing = await prisma.users.findUnique({ where: { id } });
+  if (!existing) throw new ApiError(404, "Không tìm thấy người dùng");
+
+  const lastName =
+    typeof payload?.last_name === "string" ? payload.last_name.trim() : existing.last_name || "";
+  const firstName =
+    typeof payload?.first_name === "string" ? payload.first_name.trim() : existing.first_name || "";
+  const email =
+    typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : existing.email;
+  const phoneRaw =
+    typeof payload?.phone === "string" ? payload.phone.trim() : existing.phone || "";
+  const phone = phoneRaw || null;
+  const gender =
+    typeof payload?.gender === "string" && payload.gender.trim()
+      ? payload.gender.trim().slice(0, 10)
+      : existing.gender || null;
+
+  if (!email) throw new ApiError(400, "Email không được để trống");
+  if (!firstName && !lastName) {
+    throw new ApiError(400, "Vui lòng nhập họ và tên");
+  }
+  if (phone && !/^\d{9,10}$/.test(phone)) {
+    throw new ApiError(400, "Số điện thoại phải gồm 9-10 chữ số");
+  }
+
+  let birthday = existing.birthday;
+  if (payload?.birthday !== undefined) {
+    if (!payload.birthday) {
+      birthday = null;
+    } else {
+      const parsed = new Date(payload.birthday);
+      if (Number.isNaN(parsed.getTime())) {
+        throw new ApiError(400, "Ngày sinh không hợp lệ");
+      }
+      birthday = parsed;
+    }
+  }
+
+  if (email !== existing.email) {
+    const dupEmail = await prisma.users.findUnique({ where: { email } });
+    if (dupEmail && dupEmail.id !== id) {
+      throw new ApiError(400, "Email này đã được sử dụng bởi tài khoản khác");
+    }
+  }
+
+  if (phone && phone !== existing.phone) {
+    const dupPhone = await prisma.users.findUnique({ where: { phone } });
+    if (dupPhone && dupPhone.id !== id) {
+      throw new ApiError(400, "Số điện thoại này đã được sử dụng bởi tài khoản khác");
+    }
+  }
+
+  const updated = await prisma.users.update({
+    where: { id },
+    data: {
+      first_name: firstName.slice(0, 50),
+      last_name: lastName.slice(0, 50),
+      email,
+      phone,
+      birthday,
+      gender,
+    },
+  });
+
+  return formatProfile(updated);
+};
+
+const changePassword = async (userId, currentPassword, newPassword) => {
+  const id = Number(userId);
+  if (!currentPassword || !newPassword) {
+    throw new ApiError(400, "Vui lòng nhập mật khẩu hiện tại và mật khẩu mới");
+  }
+
+  const user = await prisma.users.findUnique({ where: { id } });
+  if (!user) throw new ApiError(404, "Không tìm thấy người dùng");
+
+  validatePasswordByRole(newPassword, user.role);
+
+  const isMatch = await bcrypt.compare(String(currentPassword), user.password);
+  if (!isMatch) {
+    throw new ApiError(400, "Mật khẩu hiện tại không chính xác");
+  }
+
+  await assertPasswordNotReused(user, newPassword);
+
+  const hashedPassword = await bcrypt.hash(String(newPassword), 10);
+  await prisma.$transaction(async (tx) => {
+    await recordPasswordHistoryTx(tx, id, user.password);
+    await tx.users.update({
+      where: { id },
+      data: {
+        password: hashedPassword,
+        password_changed_at: new Date(),
+        refresh_token: null,
+      },
+    });
+  });
+
+  return { message: "Đổi mật khẩu thành công!", email: user.email, role: user.role };
+};
+
+const updateUserMedia = async (userId, type, imageData) => {
+  const id = Number(userId);
+  if (type !== "avatar" && type !== "cover") {
+    throw new ApiError(400, "Loại ảnh không hợp lệ (chỉ hỗ trợ avatar hoặc cover)");
+  }
+
+  const existing = await prisma.users.findUnique({ where: { id } });
+  if (!existing) throw new ApiError(404, "Không tìm thấy người dùng");
+
+  const columnName = type === "avatar" ? "avatar_url" : "cover_url";
+  const oldUrl = existing[columnName];
+
+  // Xóa ảnh về mặc định nếu imageData rỗng/null
+  if (!imageData) {
+    const updated = await prisma.users.update({
+      where: { id },
+      data: { [columnName]: null },
+    });
+    safeDeleteLocalUpload(oldUrl);
+    return formatProfile(updated);
+  }
+
+  if (typeof imageData !== "string") {
+    throw new ApiError(400, "Dữ liệu ảnh không hợp lệ");
+  }
+
+  const match = imageData.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  if (!match) {
+    throw new ApiError(400, "Định dạng ảnh không hợp lệ. Vui lòng chọn file JPG, PNG hoặc WebP.");
+  }
+
+  const mime = match[1].toLowerCase();
+  const ext = MIME_TO_EXT[mime];
+  if (!ext) {
+    throw new ApiError(400, "Chỉ hỗ trợ định dạng ảnh JPG, PNG, WebP hoặc GIF");
+  }
+
+  const buffer = Buffer.from(match[2], "base64");
+  if (buffer.length === 0) {
+    throw new ApiError(400, "File ảnh trống hoặc không hợp lệ");
+  }
+
+  const normalizedClaimedMime = mime === "image/jpg" ? "image/jpeg" : mime;
+  const detectedMime = detectImageMime(buffer);
+  if (!detectedMime || detectedMime !== normalizedClaimedMime) {
+    throw new ApiError(
+      400,
+      "Nội dung file không phải ảnh hợp lệ (JPG, PNG, WebP hoặc GIF). Vui lòng chọn lại ảnh.",
+    );
+  }
+
+  if (buffer.length > MAX_MEDIA_BYTES) {
+    throw new ApiError(
+      400,
+      "Dung lượng ảnh sau xử lý vượt quá giới hạn 500KB. Vui lòng chọn ảnh nhẹ hơn hoặc cắt nhỏ hơn.",
+    );
+  }
+
+  // Lưu trực tiếp dạng Base64 Data URL chuẩn hóa vào CSDL để không mất ảnh khi PaaS (Render Free) khởi động lại
+  const safeDataUrl = `data:${detectedMime};base64,${buffer.toString("base64")}`;
+
+  const updated = await prisma.users.update({
+    where: { id },
+    data: { [columnName]: safeDataUrl },
+  });
+
+  // Dọn file cục bộ cũ (nếu tài khoản trước đây lưu ở /uploads/users/)
+  safeDeleteLocalUpload(oldUrl);
+  return formatProfile(updated);
+};
+
+module.exports = {
+  getProfile,
+  updateProfile,
+  changePassword,
+  updateUserMedia,
+};

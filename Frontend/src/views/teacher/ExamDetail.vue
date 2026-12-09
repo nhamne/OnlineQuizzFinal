@@ -16,17 +16,39 @@
           Danh sách đề thi
         </router-link>
         <span class="text-gray-400">/</span>
-        <span class="text-gray-800 font-semibold truncate">Chi tiết: {{ examData.nameExam }}</span>
+        <span class="text-gray-800 font-semibold truncate">
+          {{ isEditMode ? 'Chỉnh sửa' : 'Chi tiết' }}: {{ examData.nameExam || '...' }}
+        </span>
       </div>
     </div>
 
+    <!-- Loading State -->
+    <div
+      v-if="isLoadingExam"
+      class="w-full bg-white rounded-2xl border border-gray-200/80 shadow-xs p-12 text-center text-sm text-gray-400"
+    >
+      Đang tải chi tiết đề thi...
+    </div>
+
+    <!-- Error State -->
+    <div
+      v-else-if="loadError"
+      class="w-full bg-white rounded-2xl border border-red-200 shadow-xs p-10 text-center flex flex-col items-center gap-3"
+    >
+      <p class="text-sm font-semibold text-red-600">{{ loadError }}</p>
+      <Button variant="secondary" @click="router.push('/teacher/exam-manage')">
+        Quay lại danh sách đề thi
+      </Button>
+    </div>
+
+    <template v-else>
     <!-- 2. Exam Info Banner Card (View Mode & Inline Edit Mode) -->
     <div
       class="w-full bg-white rounded-2xl border border-gray-200/80 shadow-xs p-5 sm:p-6 lg:p-7 transition-all"
     >
       <!-- VIEW MODE -->
       <div
-        v-if="!isEditingExamInfo"
+        v-if="!isEditMode"
         class="flex flex-col lg:flex-row lg:items-center justify-between gap-6"
       >
         <!-- Left: Title, Badges & Key Metadata -->
@@ -115,16 +137,8 @@
           </div>
         </div>
 
-        <!-- Right: Teacher Quick Action Buttons -->
+        <!-- Right: Teacher Quick Action Buttons (View Mode Only) -->
         <div class="shrink-0 flex flex-wrap items-center gap-2.5 self-start lg:self-center no-print">
-          <Button
-            variant="outline"
-            icon="edit"
-            customClass="h-10 px-4 text-xs sm:text-sm rounded-xl cursor-pointer"
-            @click="startEditExamInfo"
-          >
-            Sửa thông tin
-          </Button>
           <Button
             variant="secondary"
             icon="download"
@@ -142,7 +156,6 @@
           >
             Xuất bản đề
           </Button>
-          
         </div>
       </div>
 
@@ -154,8 +167,22 @@
               <Icon name="edit" size="18" />
             </div>
             <span class="font-bold text-base sm:text-lg text-gray-900">Chỉnh sửa thông tin đề thi</span>
+            <span
+              v-if="hasUnsavedChanges"
+              class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200"
+            >
+              Chưa lưu thay đổi
+            </span>
           </div>
-          <span class="text-xs text-gray-400">Thay đổi sẽ được áp dụng ngay sau khi lưu</span>
+          <Button
+            variant="primary"
+            icon="save"
+            :disabled="isSaving"
+            customClass="h-9 px-5 text-xs sm:text-sm rounded-xl cursor-pointer"
+            @click="saveExamInfo"
+          >
+            {{ isSaving ? 'Đang lưu...' : 'Lưu thông tin' }}
+          </Button>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
@@ -175,34 +202,25 @@
             <label class="block text-xs font-semibold text-gray-700 mb-1.5">
               Môn học <span class="text-red-500">*</span>
             </label>
-            <input
-              v-model="examInfoForm.nameSubject"
-              type="text"
-              placeholder="Nhập môn học..."
-              class="w-full px-3.5 py-2.5 text-sm border border-gray-300 rounded-xl outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition-all"
+            <DropdownFilter
+              v-model="examInfoForm.subjectId"
+              :list="subjectDropdownOptions"
+              placeholder="Chọn môn học..."
+              button-class="mt-0 px-3.5 py-2.5 rounded-xl"
+              text-class="text-sm font-normal text-gray-800"
+              menu-class="!w-full !min-w-full"
             />
           </div>
 
           <div>
             <label class="block text-xs font-semibold text-gray-700 mb-1.5">
-              Mã đề thi
+              Thời gian làm bài (phút) <span class="text-red-500">*</span>
             </label>
             <input
-              v-model="examInfoForm.code"
-              type="text"
-              placeholder="VD: EX-WEB-01"
-              class="w-full px-3.5 py-2.5 text-sm font-mono border border-gray-300 rounded-xl outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition-all"
-            />
-          </div>
-
-          <div>
-            <label class="block text-xs font-semibold text-gray-700 mb-1.5">
-              Thời gian làm bài <span class="text-red-500">*</span>
-            </label>
-            <input
-              v-model="examInfoForm.time"
-              type="text"
-              placeholder="VD: 90 phút"
+              v-model.number="examInfoForm.duration"
+              type="number"
+              min="1"
+              placeholder="VD: 90"
               class="w-full px-3.5 py-2.5 text-sm border border-gray-300 rounded-xl outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition-all"
             />
           </div>
@@ -211,44 +229,14 @@
             <label class="block text-xs font-semibold text-gray-700 mb-1.5">
               Trạng thái
             </label>
-            <select
-              v-model="examInfoForm.status"
-              class="w-full px-3.5 py-2.5 text-sm border border-gray-300 rounded-xl bg-white outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 cursor-pointer transition-all"
-            >
-              <option value="Xuất bản">Xuất bản</option>
-              <option value="Bản nháp">Bản nháp</option>
-            </select>
-          </div>
-
-          <div class="sm:col-span-2">
-            <label class="block text-xs font-semibold text-gray-700 mb-1.5">
-              Mô tả đề thi
-            </label>
-            <input
-              v-model="examInfoForm.description"
-              type="text"
-              placeholder="Mô tả ngắn về phạm vi kiến thức của đề thi..."
-              class="w-full px-3.5 py-2.5 text-sm border border-gray-300 rounded-xl outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition-all"
+            <DropdownFilter
+              v-model="examInfoForm.isPublic"
+              :list="statusDropdownOptions"
+              button-class="mt-0 px-3.5 py-2.5 rounded-xl"
+              text-class="text-sm font-normal text-gray-800"
+              menu-class="!w-full !min-w-full"
             />
           </div>
-        </div>
-
-        <div class="flex items-center justify-end gap-2.5 pt-2 border-t border-gray-100">
-          <Button
-            variant="secondary"
-            customClass="h-9 px-4 text-xs sm:text-sm rounded-xl cursor-pointer"
-            @click="isEditingExamInfo = false"
-          >
-            Hủy
-          </Button>
-          <Button
-            variant="primary"
-            icon="save"
-            customClass="h-9 px-5 text-xs sm:text-sm rounded-xl cursor-pointer"
-            @click="saveExamInfo"
-          >
-            Lưu thông tin
-          </Button>
         </div>
       </div>
     </div>
@@ -293,6 +281,7 @@
 
             <!-- Button Thêm câu hỏi -->
             <Button
+              v-if="isEditMode"
               variant="primary"
               icon="plus"
               customClass="h-[42px] px-4 text-xs sm:text-sm rounded-xl cursor-pointer shrink-0"
@@ -339,7 +328,7 @@
               </div>
 
               <!-- Question Action Buttons (Edit & Delete) -->
-              <div class="flex items-center gap-1.5 no-print">
+              <div v-if="isEditMode" class="flex items-center gap-1.5 no-print">
                 <button
                   type="button"
                   @click="openEditQuestionModal(q)"
@@ -421,6 +410,7 @@
 
           <!-- Bottom Add Question Quick Card -->
           <button
+            v-if="isEditMode"
             type="button"
             @click="openAddQuestionModal"
             class="w-full py-4 rounded-2xl border-2 border-dashed border-gray-300 hover:border-primary hover:bg-primary/5 text-gray-500 hover:text-primary font-semibold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer no-print"
@@ -460,6 +450,7 @@
               Đặt lại bộ lọc
             </Button>
             <Button
+              v-if="isEditMode"
               variant="primary"
               icon="plus"
               customClass="h-9 px-4 text-xs rounded-xl cursor-pointer"
@@ -604,15 +595,13 @@
               <label class="block text-xs font-semibold uppercase tracking-wider text-gray-700 mb-1.5">
                 Mức độ
               </label>
-              <select
+              <DropdownFilter
                 v-model="questionForm.difficulty"
-                class="w-full px-3 py-2 text-xs sm:text-sm border border-gray-300 rounded-xl bg-white outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 cursor-pointer"
-              >
-                <option value="Nhận biết">Nhận biết</option>
-                <option value="Thông hiểu">Thông hiểu</option>
-                <option value="Vận dụng">Vận dụng</option>
-                <option value="Vận dụng cao">Vận dụng cao</option>
-              </select>
+                :list="questionDifficultyOptions"
+                button-class="mt-0 px-3 py-2 rounded-xl"
+                text-class="text-xs sm:text-sm font-normal text-gray-800"
+                menu-class="!w-full !min-w-full"
+              />
             </div>
 
             <div>
@@ -622,8 +611,9 @@
               <input
                 v-model="questionForm.score"
                 type="number"
-                step="0.25"
-                min="0.25"
+                step="0.05"
+                min="0"
+                max="10"
                 placeholder="1.0"
                 class="w-full px-3 py-2 text-xs sm:text-sm border border-gray-300 rounded-xl outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
               />
@@ -738,12 +728,23 @@
       :message="`Bạn có chắc chắn muốn xóa Câu ${deletingQuestion?.questionNumber || ''} khỏi đề thi này? Thứ tự các câu hỏi còn lại sẽ được cập nhật tự động.`"
       @confirm="executeDeleteQuestion"
     />
+
+    <!-- Confirm Leave With Unsaved Changes Popup -->
+    <PopupConfirm
+      v-model="isLeaveConfirmOpen"
+      variant="warning"
+      title="Thông tin chưa được lưu"
+      message="Bạn có thay đổi chưa được lưu. Nếu rời khỏi trang lúc này, các thay đổi sẽ bị mất. Bạn có chắc chắn muốn rời đi không?"
+      @confirm="confirmLeavePage"
+      @cancel="cancelLeavePage"
+    />
+    </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, nextTick } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import Icon from '@/components/custom/Icon.vue'
 import Button from '@/components/custom/Button.vue'
 import Search from '@/components/custom/Search.vue'
@@ -751,21 +752,34 @@ import DropdownFilter from '@/components/custom/DropdownFilter.vue'
 import Popup from '@/components/custom/Popup.vue'
 import PopupConfirm from '@/components/custom/PopupConfirm.vue'
 import ToastMessage from '@/components/custom/ToastMessage.vue'
+import {
+  getExamBankMatrixApi,
+  getExamDetailApi,
+  updateExamApi,
+  type BankSubjectMatrixDto,
+  type ExamDetailDto,
+} from '@/api/exam.api'
+import { rebalancePointsPreservingWeights } from '@/utils/questionParser'
+
+const MAX_EXAM_SCORE = 10
+const lockedQuestionIds = ref<Set<number>>(new Set())
 
 const route = useRoute()
 const router = useRouter()
+const isEditMode = computed(() => route.query.edit === '1')
 
-type DifficultyLevel = 'Nhận biết' | 'Thông hiểu' | 'Vận dụng' | 'Vận dụng cao'
+type DifficultyLevel = 'Dễ' | 'Trung bình' | 'Khó' | 'Rất khó'
 
 interface ExamQuestion {
   id: number
   questionNumber: number
   score: string
   difficulty: DifficultyLevel
+  chapterId?: number | null
   chapter?: string
   content: string
   codeSnippet?: string
-  options: { id: string; content: string }[]
+  options: { id: string; answerId?: number; content: string }[]
   correctAnswer: string
 }
 
@@ -780,9 +794,12 @@ interface ExamMeta {
   id: number
   code: string
   nameExam: string
+  subjectId: number | null
   nameSubject: string
   description: string
   status: 'Xuất bản' | 'Bản nháp'
+  isPublic: boolean
+  duration: number
   time: string
   createdAt: string
   usedSessions: UsedSession[]
@@ -802,428 +819,181 @@ const showToast = (type: 'info' | 'success' | 'warning' | 'error', label: string
 }
 
 // View states
+const isLoadingExam = ref(true)
+const isSaving = ref(false)
+const loadError = ref('')
 const showAnswerKey = ref(true)
 const questionSearch = ref('')
 const difficultyFilter = ref<string>('all')
 const activeQuestionNumber = ref<number>(1)
+const subjectsList = ref<BankSubjectMatrixDto[]>([])
 
 const difficultyOptions = [
   { key: 'all', name: 'Tất cả mức độ' },
-  { key: 'Nhận biết', name: 'Nhận biết' },
-  { key: 'Thông hiểu', name: 'Thông hiểu' },
-  { key: 'Vận dụng', name: 'Vận dụng' },
-  { key: 'Vận dụng cao', name: 'Vận dụng cao' },
+  { key: 'Dễ', name: 'Dễ' },
+  { key: 'Trung bình', name: 'Trung bình' },
+  { key: 'Khó', name: 'Khó' },
+  { key: 'Rất khó', name: 'Rất khó' },
 ]
 
-// Mock Question Sets by Subject
-const webQuestions: ExamQuestion[] = [
-  {
-    id: 101,
-    questionNumber: 1,
-    score: '1.0',
-    difficulty: 'Nhận biết',
-    chapter: 'Chương 1: HTTP & RESTful API',
-    content: 'Mã trạng thái HTTP 201 (Created) thường được server trả về trong trường hợp nào?',
-    options: [
-      { id: 'A', content: 'Yêu cầu GET dữ liệu thành công' },
-      { id: 'B', content: 'Tài nguyên mới đã được tạo thành công trên server' },
-      { id: 'C', content: 'Client không có quyền truy cập tài nguyên' },
-      { id: 'D', content: 'Server gặp lỗi nội bộ không xử lý được' },
-    ],
-    correctAnswer: 'B',
-  },
-  {
-    id: 102,
-    questionNumber: 2,
-    score: '1.0',
-    difficulty: 'Thông hiểu',
-    chapter: 'Chương 2: JavaScript Bất đồng bộ',
-    content: 'Kết quả in ra màn hình console khi thực thi đoạn mã JavaScript sau là gì?',
-    codeSnippet: `console.log('A');\nsetTimeout(() => console.log('B'), 0);\nPromise.resolve().then(() => console.log('C'));\nconsole.log('D');`,
-    options: [
-      { id: 'A', content: 'A -> B -> C -> D' },
-      { id: 'B', content: 'A -> D -> B -> C' },
-      { id: 'C', content: 'A -> D -> C -> B' },
-      { id: 'D', content: 'A -> C -> D -> B' },
-    ],
-    correctAnswer: 'C',
-  },
-  {
-    id: 103,
-    questionNumber: 3,
-    score: '1.0',
-    difficulty: 'Nhận biết',
-    chapter: 'Chương 3: Vue 3 Composition API',
-    content: 'Trong Vue 3 Composition API, sự khác biệt chính giữa computed() và watch() là gì?',
-    options: [
-      { id: 'A', content: 'computed() có cơ chế cache theo dependency và trả về giá trị mới, còn watch() dùng để chạy side-effect khi dữ liệu thay đổi' },
-      { id: 'B', content: 'computed() chỉ dùng cho kiểu nguyên thủy, watch() dùng cho object' },
-      { id: 'C', content: 'watch() chạy đồng bộ trước khi render, computed() chạy bất đồng bộ' },
-      { id: 'D', content: 'Không có sự khác biệt, có thể thay thế hoàn toàn cho nhau' },
-    ],
-    correctAnswer: 'A',
-  },
-  {
-    id: 104,
-    questionNumber: 4,
-    score: '1.0',
-    difficulty: 'Thông hiểu',
-    chapter: 'Chương 4: Bảo mật Web (CORS & JWT)',
-    content: 'Cơ chế CORS (Cross-Origin Resource Sharing) được trình duyệt thực thi nhằm mục đích gì?',
-    options: [
-      { id: 'A', content: 'Mã hóa dữ liệu truyền tải giữa Client và Server bằng SSL/TLS' },
-      { id: 'B', content: 'Kiểm soát việc một trang web từ origin này có được phép gọi tài nguyên từ origin khác hay không' },
-      { id: 'C', content: 'Nén kích thước phản hồi HTTP để tăng tốc độ tải trang' },
-      { id: 'D', content: 'Ngăn chặn hoàn toàn tấn công SQL Injection trên cơ sở dữ liệu' },
-    ],
-    correctAnswer: 'B',
-  },
-  {
-    id: 105,
-    questionNumber: 5,
-    score: '1.0',
-    difficulty: 'Vận dụng',
-    chapter: 'Chương 3: Vue 3 Composition API',
-    content: 'Khi render danh sách bằng v-for trong Vue, tại sao nên truyền thuộc tính :key duy nhất (như item.id) thay vì dùng index của mảng?',
-    options: [
-      { id: 'A', content: 'Vì Vue bắt buộc :key phải là kiểu số nguyên' },
-      { id: 'B', content: 'Giúp thuật toán Virtual DOM diffing định danh chính xác từng node khi thêm/xóa/sắp xếp phần tử' },
-      { id: 'C', content: 'Để tự động sắp xếp mảng theo thứ tự tăng dần của id' },
-      { id: 'D', content: 'Nếu dùng index sẽ bị lỗi biên dịch TypeScript' },
-    ],
-    correctAnswer: 'B',
-  },
-  {
-    id: 106,
-    questionNumber: 6,
-    score: '1.0',
-    difficulty: 'Nhận biết',
-    chapter: 'Chương 1: HTTP & RESTful API',
-    content: 'Trong các phương thức HTTP sau, phương thức nào KHÔNG có tính chất Idempotent (thực hiện nhiều lần cho cùng một kết quả trạng thái tài nguyên)?',
-    options: [
-      { id: 'A', content: 'GET' },
-      { id: 'B', content: 'PUT' },
-      { id: 'C', content: 'DELETE' },
-      { id: 'D', content: 'POST' },
-    ],
-    correctAnswer: 'D',
-  },
-  {
-    id: 107,
-    questionNumber: 7,
-    score: '1.0',
-    difficulty: 'Vận dụng',
-    chapter: 'Chương 4: Bảo mật Web (CORS & JWT)',
-    content: 'Khi xác thực bằng JWT (JSON Web Token), phần nào của token chứa thông tin người dùng (userId, role, exp)?',
-    options: [
-      { id: 'A', content: 'Header' },
-      { id: 'B', content: 'Payload' },
-      { id: 'C', content: 'Signature' },
-      { id: 'D', content: 'Secret Key' },
-    ],
-    correctAnswer: 'B',
-  },
-  {
-    id: 108,
-    questionNumber: 8,
-    score: '1.0',
-    difficulty: 'Vận dụng cao',
-    chapter: 'Chương 5: Tối ưu hiệu năng Web',
-    content: 'Kỹ thuật Debouncing trong xử lý sự kiện ô tìm kiếm (input search) giải quyết vấn đề gì?',
-    options: [
-      { id: 'A', content: 'Chỉ gửi API tìm kiếm sau khi người dùng ngừng gõ một khoảng thời gian nhất định, giảm tải cho server' },
-      { id: 'B', content: 'Lưu kết quả tìm kiếm vào cookie để lần sau không cần gọi API' },
-      { id: 'C', content: 'Chạy song song tất cả các request tìm kiếm cùng lúc để lấy kết quả nhanh nhất' },
-      { id: 'D', content: 'Tự động sửa lỗi chính tả của từ khóa trước khi gửi lên backend' },
-    ],
-    correctAnswer: 'A',
-  },
-  {
-    id: 109,
-    questionNumber: 9,
-    score: '1.0',
-    difficulty: 'Thông hiểu',
-    chapter: 'Chương 2: JavaScript Bất đồng bộ',
-    content: 'Phương thức nào của Promise chờ TẤT CẢ các Promise truyền vào hoàn thành (fulfilled), hoặc reject ngay lập tức nếu có một Promise bị lỗi?',
-    options: [
-      { id: 'A', content: 'Promise.race()' },
-      { id: 'B', content: 'Promise.all()' },
-      { id: 'C', content: 'Promise.allSettled()' },
-      { id: 'D', content: 'Promise.any()' },
-    ],
-    correctAnswer: 'B',
-  },
-  {
-    id: 110,
-    questionNumber: 10,
-    score: '1.0',
-    difficulty: 'Vận dụng cao',
-    chapter: 'Chương 5: Tối ưu hiệu năng Web',
-    content: 'Để phòng chống tấn công XSS (Cross-Site Scripting) khi lưu và hiển thị JWT trên trình duyệt, cách tiếp cận nào an toàn hơn?',
-    options: [
-      { id: 'A', content: 'Lưu JWT trong biến toàn cục window.token' },
-      { id: 'B', content: 'Lưu JWT trong HttpOnly, Secure Cookie và kết hợp chống CSRF' },
-      { id: 'C', content: 'Lưu JWT trong sessionStorage để tự xóa khi đóng tab' },
-      { id: 'D', content: 'Mã hóa JWT bằng Base64 hai lần rồi lưu trong localStorage' },
-    ],
-    correctAnswer: 'B',
-  },
+const questionDifficultyOptions = [
+  { key: 'Dễ', name: 'Dễ' },
+  { key: 'Trung bình', name: 'Trung bình' },
+  { key: 'Khó', name: 'Khó' },
+  { key: 'Rất khó', name: 'Rất khó' },
 ]
 
-const aiQuestions: ExamQuestion[] = [
-  {
-    id: 201,
-    questionNumber: 1,
-    score: '1.0',
-    difficulty: 'Nhận biết',
-    chapter: 'Chương 1: Tìm kiếm mù (Uninformed Search)',
-    content: 'Thuật toán tìm kiếm theo chiều rộng (BFS - Breadth-First Search) sử dụng cấu trúc dữ liệu nào để lưu biên tìm kiếm (Frontier)?',
-    options: [
-      { id: 'A', content: 'Ngăn xếp (Stack - LIFO)' },
-      { id: 'B', content: 'Hàng đợi (Queue - FIFO)' },
-      { id: 'C', content: 'Hàng đợi ưu tiên (Priority Queue)' },
-      { id: 'D', content: 'Bảng băm (Hash Table)' },
-    ],
-    correctAnswer: 'B',
-  },
-  {
-    id: 202,
-    questionNumber: 2,
-    score: '1.0',
-    difficulty: 'Thông hiểu',
-    chapter: 'Chương 2: Tìm kiếm có thông tin (Informed Search)',
-    content: 'Trong thuật toán A*, hàm đánh giá f(n) = g(n) + h(n) có ý nghĩa gì?',
-    options: [
-      { id: 'A', content: 'g(n) là chi phí ước lượng tới đích, h(n) là chi phí thực tế từ nút gốc đến n' },
-      { id: 'B', content: 'g(n) là chi phí thực tế từ nút gốc đến n, h(n) là chi phí heuristic ước lượng từ n tới đích' },
-      { id: 'C', content: 'g(n) và h(n) đều là trọng số ngẫu nhiên' },
-      { id: 'D', content: 'f(n) là độ sâu tối đa của cây tìm kiếm' },
-    ],
-    correctAnswer: 'B',
-  },
-  {
-    id: 203,
-    questionNumber: 3,
-    score: '1.0',
-    difficulty: 'Vận dụng',
-    chapter: 'Chương 2: Tìm kiếm có thông tin (Informed Search)',
-    content: 'Điều kiện để thuật toán A* tìm kiếm trên đồ thị đảm bảo tìm được đường đi tối ưu (optimal) là gì?',
-    options: [
-      { id: 'A', content: 'Hàm heuristic h(n) phải bằng 0 tại mọi nút' },
-      { id: 'B', content: 'Hàm heuristic h(n) phải nhất quán (consistent / monotonic) và chấp nhận được (admissible)' },
-      { id: 'C', content: 'Đồ thị không có chu trình âm và chỉ có tối đa 100 đỉnh' },
-      { id: 'D', content: 'Sử dụng chiến lược tìm kiếm sâu dần (Iterative Deepening)' },
-    ],
-    correctAnswer: 'B',
-  },
-  {
-    id: 204,
-    questionNumber: 4,
-    score: '1.0',
-    difficulty: 'Thông hiểu',
-    chapter: 'Chương 3: Học máy cơ bản',
-    content: 'Hiện tượng Overfitting (Quá khớp) trong học có giám sát xảy ra khi nào?',
-    options: [
-      { id: 'A', content: 'Mô hình có độ chính xác thấp trên cả tập huấn luyện và tập kiểm thử' },
-      { id: 'B', content: 'Mô hình đạt độ chính xác rất cao trên tập huấn luyện nhưng kém trên tập kiểm thử (dữ liệu mới)' },
-      { id: 'C', content: 'Thời gian huấn luyện mô hình kéo dài quá lâu' },
-      { id: 'D', content: 'Tập dữ liệu huấn luyện bị thiếu nhãn đầu ra' },
-    ],
-    correctAnswer: 'B',
-  },
-  {
-    id: 205,
-    questionNumber: 5,
-    score: '1.0',
-    difficulty: 'Vận dụng',
-    chapter: 'Chương 3: Học máy cơ bản',
-    content: 'Để đánh giá một mô hình phân loại nhị phân trên tập dữ liệu mất cân bằng nghiêm trọng (ví dụ: 99% lớp 0, 1% lớp 1), chỉ số nào sau đây phù hợp hơn Accuracy?',
-    options: [
-      { id: 'A', content: 'Mean Squared Error (MSE)' },
-      { id: 'B', content: 'F1-Score hoặc PR-AUC (Precision-Recall)' },
-      { id: 'C', content: 'R-Squared' },
-      { id: 'D', content: 'Mean Absolute Error (MAE)' },
-    ],
-    correctAnswer: 'B',
-  },
+const statusDropdownOptions = [
+  { key: true, name: 'Xuất bản' },
+  { key: false, name: 'Bản nháp' },
 ]
 
-const cppQuestions: ExamQuestion[] = [
-  {
-    id: 301,
-    questionNumber: 1,
-    score: '1.0',
-    difficulty: 'Nhận biết',
-    chapter: 'Chương 1: Con trỏ & Tham chiếu',
-    content: 'Trong C++, từ khóa nào dùng để cấp phát bộ nhớ động trên Heap cho một mảng đối tượng?',
-    options: [
-      { id: 'A', content: 'alloc' },
-      { id: 'B', content: 'new[]' },
-      { id: 'C', content: 'malloc()' },
-      { id: 'D', content: 'create' },
-    ],
-    correctAnswer: 'B',
-  },
-  {
-    id: 302,
-    questionNumber: 2,
-    score: '1.0',
-    difficulty: 'Thông hiểu',
-    chapter: 'Chương 2: Lập trình hướng đối tượng (OOP)',
-    content: 'Đoạn code C++ sau in ra giá trị nào khi thực thi?',
-    codeSnippet: `class Base {\npublic:\n  virtual void show() { cout << "Base"; }\n};\nclass Derived : public Base {\npublic:\n  void show() override { cout << "Derived"; }\n};\nint main() {\n  Base* ptr = new Derived();\n  ptr->show();\n  delete ptr;\n}`,
-    options: [
-      { id: 'A', content: 'Base' },
-      { id: 'B', content: 'Derived' },
-      { id: 'C', content: 'BaseDerived' },
-      { id: 'D', content: 'Lỗi biên dịch do khác kiểu con trỏ' },
-    ],
-    correctAnswer: 'B',
-  },
-  {
-    id: 303,
-    questionNumber: 3,
-    score: '1.0',
-    difficulty: 'Vận dụng',
-    chapter: 'Chương 2: Lập trình hướng đối tượng (OOP)',
-    content: 'Tại sao hàm hủy (destructor) của lớp cơ sở (Base class) nên được khai báo là virtual khi có kế thừa đa hình?',
-    options: [
-      { id: 'A', content: 'Để tăng tốc độ cấp phát bộ nhớ trên Stack' },
-      { id: 'B', content: 'Để đảm bảo destructor của lớp dẫn xuất cũng được gọi khi xóa đối tượng qua con trỏ lớp cơ sở, tránh rò rỉ bộ nhớ' },
-      { id: 'C', content: 'Vì C++ không cho phép lớp con có destructor riêng nếu lớp cha không có virtual' },
-      { id: 'D', content: 'Để ngăn lớp khác kế thừa lại lớp cơ sở' },
-    ],
-    correctAnswer: 'B',
-  },
-  {
-    id: 304,
-    questionNumber: 4,
-    score: '1.0',
-    difficulty: 'Nhận biết',
-    chapter: 'Chương 3: Thư viện chuẩn STL',
-    content: 'Độ phức tạp thời gian trung bình cho thao tác tìm kiếm một phần tử theo khóa trong std::unordered_map là bao nhiêu?',
-    options: [
-      { id: 'A', content: 'O(1)' },
-      { id: 'B', content: 'O(log n)' },
-      { id: 'C', content: 'O(n)' },
-      { id: 'D', content: 'O(n log n)' },
-    ],
-    correctAnswer: 'A',
-  },
-  {
-    id: 305,
-    questionNumber: 5,
-    score: '1.0',
-    difficulty: 'Vận dụng cao',
-    chapter: 'Chương 3: Con trỏ thông minh (Smart Pointers)',
-    content: 'Loại Smart Pointer nào trong C++11 đảm bảo quyền sở hữu duy nhất (exclusive ownership) đối với tài nguyên và không thể copy (chỉ có thể move)?',
-    options: [
-      { id: 'A', content: 'std::shared_ptr' },
-      { id: 'B', content: 'std::weak_ptr' },
-      { id: 'C', content: 'std::unique_ptr' },
-      { id: 'D', content: 'std::auto_ptr' },
-    ],
-    correctAnswer: 'C',
-  },
-]
+const subjectDropdownOptions = computed(() =>
+  subjectsList.value.map((s) => ({ key: s.id, name: s.name })),
+)
 
-const cloneQuestions = (list: ExamQuestion[]) =>
-  list.map((q) => ({
-    ...q,
-    options: q.options.map((opt) => ({ ...opt })),
-  }))
+const createEmptyExam = (): ExamMeta => ({
+  id: Number(route.params.id) || 0,
+  code: '',
+  nameExam: '',
+  subjectId: null,
+  nameSubject: '',
+  description: '',
+  status: 'Bản nháp',
+  isPublic: false,
+  duration: 60,
+  time: '60 phút',
+  createdAt: '',
+  usedSessions: [],
+  questions: [],
+})
 
-// Initial Mock Database matching ExamManage.vue items
-const examsDatabase: Record<number, ExamMeta> = {
-  1: {
-    id: 1,
-    code: 'EX-WEB-01',
-    nameExam: 'Đề thi 1',
-    nameSubject: 'Lập trình Web nâng cao',
-    description: 'Kiểm tra kiến thức chuyên sâu về HTTP/RESTful API, JavaScript bất đồng bộ, Vue 3 và bảo mật ứng dụng Web.',
-    status: 'Xuất bản',
-    time: '120 phút',
-    createdAt: '10/10/2026',
-    usedSessions: [
-      { id: 1, title: 'Thi giữa kỳ - Web nâng cao D18CNPM1', className: 'Lớp D18CNPM1', date: '20/10/2026' },
-      { id: 2, title: 'Kiểm tra thực hành đợt 2', className: 'Lớp D18CNPM2', date: '25/10/2026' },
-    ],
-    questions: cloneQuestions(webQuestions),
-  },
-  2: {
-    id: 2,
-    code: 'EX-AI-02',
-    nameExam: 'Đề thi 2',
-    nameSubject: 'Trí tuệ nhân tạo',
-    description: 'Đánh giá kiến thức về thuật toán tìm kiếm trên không gian trạng thái (BFS, A*) và các khái niệm Học máy cơ bản.',
-    status: 'Bản nháp',
-    time: '90 phút',
-    createdAt: '12/10/2026',
-    usedSessions: [],
-    questions: cloneQuestions(aiQuestions),
-  },
-  3: {
-    id: 3,
-    code: 'EX-CPP-03',
-    nameExam: 'Đề thi 3',
-    nameSubject: 'Lập trình C++',
-    description: 'Kiểm tra kỹ năng làm việc với con trỏ, tính đa hình OOP, thư viện STL và Smart Pointers trong C++ hiện đại.',
-    status: 'Xuất bản',
-    time: '60 phút',
-    createdAt: '05/10/2026',
-    usedSessions: [
-      { id: 3, title: 'Khảo sát đầu vào C++ K20', className: 'Lớp K20-CNTT1', date: '15/10/2026' },
-    ],
-    questions: cloneQuestions(cppQuestions),
-  },
-}
+const examData = ref<ExamMeta>(createEmptyExam())
 
-const fallbackExamsList: Omit<ExamMeta, 'questions' | 'usedSessions' | 'code' | 'description' | 'createdAt'>[] = [
-  { id: 4, nameExam: 'Đề thi 4', nameSubject: 'Lập trình C#', status: 'Bản nháp', time: '120 phút' },
-  { id: 5, nameExam: 'Đề thi 5', nameSubject: 'Cấu trúc dữ liệu và giải thuật', status: 'Xuất bản', time: '90 phút' },
-  { id: 6, nameExam: 'Đề thi 6', nameSubject: 'Lập trình Web nâng cao', status: 'Bản nháp', time: '60 phút' },
-  { id: 7, nameExam: 'Đề thi 7', nameSubject: 'Trí tuệ nhân tạo', status: 'Xuất bản', time: '120 phút' },
-  { id: 8, nameExam: 'Đề thi 8', nameSubject: 'Lập trình C++', status: 'Bản nháp', time: '90 phút' },
-  { id: 9, nameExam: 'Đề thi 9', nameSubject: 'Lập trình C#', status: 'Xuất bản', time: '60 phút' },
-  { id: 10, nameExam: 'Đề thi 10', nameSubject: 'Cấu trúc dữ liệu và giải thuật', status: 'Bản nháp', time: '120 phút' },
-]
+const mapDtoToExamMeta = (dto: ExamDetailDto): ExamMeta => ({
+  id: dto.id,
+  code: dto.code,
+  nameExam: dto.nameExam,
+  subjectId: dto.subjectId,
+  nameSubject: dto.nameSubject,
+  description: '',
+  status: dto.status,
+  isPublic: dto.isPublic,
+  duration: dto.duration,
+  time: dto.time,
+  createdAt: dto.createdAt,
+  usedSessions: dto.usedSessions || [],
+  questions: (dto.questions || []).map((q) => ({
+    id: q.id,
+    questionNumber: q.questionNumber,
+    score: String(q.score ?? 0),
+    difficulty: q.difficulty,
+    chapterId: q.chapterId,
+    chapter: q.chapter || '',
+    content: q.content,
+    options: (q.options || []).map((o) => ({
+      id: o.id,
+      answerId: o.answerId,
+      content: o.content,
+    })),
+    correctAnswer: q.correctAnswer || 'A',
+  })),
+})
 
-const resolveInitialExam = (): ExamMeta => {
-  const id = Number(route.params.id) || 1
-  if (examsDatabase[id]) {
-    return {
-      ...examsDatabase[id]!,
-      questions: cloneQuestions(examsDatabase[id]!.questions),
-    }
+const fetchExamDetail = async () => {
+  const examId = Number(route.params.id)
+  if (!Number.isInteger(examId) || examId <= 0) {
+    loadError.value = 'Mã đề thi không hợp lệ'
+    isLoadingExam.value = false
+    return
   }
-  const fallback = fallbackExamsList.find((e) => e.id === id)
-  if (fallback) {
-    const questions =
-      fallback.nameSubject.includes('Trí tuệ')
-        ? aiQuestions
-        : fallback.nameSubject.includes('C++')
-          ? cppQuestions
-          : webQuestions
-    return {
-      ...fallback,
-      code: `EX-0${fallback.id}`,
-      description: `Đề thi kiểm tra định kỳ môn ${fallback.nameSubject} gồm các câu hỏi trắc nghiệm khách quan.`,
-      createdAt: '18/10/2026',
-      usedSessions:
-        fallback.status === 'Xuất bản'
-          ? [{ id: 1, title: `Ca thi môn ${fallback.nameSubject}`, className: 'Lớp 12A1', date: '22/10/2026' }]
-          : [],
-      questions: cloneQuestions(questions),
+
+  isLoadingExam.value = true
+  loadError.value = ''
+  try {
+    const [detail, subjects] = await Promise.all([
+      getExamDetailApi(examId),
+      getExamBankMatrixApi().catch(() => []),
+    ])
+    subjectsList.value = subjects
+    examData.value = mapDtoToExamMeta(detail)
+    if (examData.value.questions.length > 0) {
+      activeQuestionNumber.value = examData.value.questions[0]!.questionNumber
     }
-  }
-  return {
-    ...examsDatabase[1]!,
-    questions: cloneQuestions(examsDatabase[1]!.questions),
+    if (route.query.edit === '1') {
+      startEditExamInfo()
+    }
+  } catch (error: any) {
+    loadError.value = error.message || 'Không thể tải thông tin đề thi'
+  } finally {
+    isLoadingExam.value = false
   }
 }
 
-// Reactive Editable Exam State
-const examData = ref<ExamMeta>(resolveInitialExam())
+const hasUnsavedQuestionChanges = ref(false)
+const isLeaveConfirmOpen = ref(false)
+let pendingRouteNext: ((allow?: boolean) => void) | null = null
+
+const hasUnsavedInfoChanges = computed(() => {
+  if (!isEditMode.value || isLoadingExam.value || Boolean(loadError.value)) return false
+  return (
+    examInfoForm.value.nameExam.trim() !== examData.value.nameExam ||
+    Number(examInfoForm.value.subjectId) !== Number(examData.value.subjectId || 0) ||
+    Number(examInfoForm.value.duration) !== Number(examData.value.duration) ||
+    Boolean(examInfoForm.value.isPublic) !== Boolean(examData.value.isPublic)
+  )
+})
+
+const hasUnsavedChanges = computed(
+  () => isEditMode.value && (hasUnsavedQuestionChanges.value || hasUnsavedInfoChanges.value),
+)
+
+const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+  if (!hasUnsavedChanges.value) return
+  event.preventDefault()
+  event.returnValue = ''
+}
+
+const confirmLeavePage = () => {
+  hasUnsavedQuestionChanges.value = false
+  const nextFn = pendingRouteNext
+  pendingRouteNext = null
+  if (nextFn) nextFn(true)
+}
+
+const cancelLeavePage = () => {
+  const nextFn = pendingRouteNext
+  pendingRouteNext = null
+  if (nextFn) nextFn(false)
+}
+
+onBeforeRouteLeave((_to, _from, next) => {
+  if (!hasUnsavedChanges.value) {
+    next()
+    return
+  }
+  pendingRouteNext = next
+  isLeaveConfirmOpen.value = true
+})
+
+onMounted(() => {
+  window.addEventListener('beforeunload', handleBeforeUnload)
+  fetchExamDetail()
+})
+
+onUnmounted(() => {
+  window.removeEventListener('beforeunload', handleBeforeUnload)
+})
+
+watch(
+  () => route.params.id,
+  () => {
+    hasUnsavedQuestionChanges.value = false
+    lockedQuestionIds.value.clear()
+    isEditingExamInfo.value = false
+    fetchExamDetail()
+  },
+)
 
 // Dynamic Total Score
 const totalExamScore = computed(() => {
@@ -1235,38 +1005,49 @@ const totalExamScore = computed(() => {
 const isEditingExamInfo = ref(false)
 const examInfoForm = ref({
   nameExam: '',
-  nameSubject: '',
-  code: '',
-  time: '',
-  status: 'Xuất bản' as 'Xuất bản' | 'Bản nháp',
-  description: '',
+  subjectId: 0,
+  duration: 60,
+  isPublic: false,
 })
 
 const startEditExamInfo = () => {
   examInfoForm.value = {
     nameExam: examData.value.nameExam,
-    nameSubject: examData.value.nameSubject,
-    code: examData.value.code,
-    time: examData.value.time,
-    status: examData.value.status,
-    description: examData.value.description,
+    subjectId: examData.value.subjectId || subjectsList.value[0]?.id || 0,
+    duration: examData.value.duration || 60,
+    isPublic: examData.value.isPublic,
   }
   isEditingExamInfo.value = true
 }
 
-const saveExamInfo = () => {
-  if (!examInfoForm.value.nameExam.trim() || !examInfoForm.value.nameSubject.trim() || !examInfoForm.value.time.trim()) {
-    showToast('warning', 'Thiếu thông tin', 'Vui lòng nhập đầy đủ Tên đề thi, Môn học và Thời gian!')
+const saveExamInfo = async () => {
+  if (!examInfoForm.value.nameExam.trim() || !examInfoForm.value.subjectId || !examInfoForm.value.duration || examInfoForm.value.duration <= 0) {
+    showToast('warning', 'Thiếu thông tin', 'Vui lòng nhập đầy đủ Tên đề thi, Môn học và Thời gian (> 0 phút)!')
     return
   }
-  examData.value.nameExam = examInfoForm.value.nameExam.trim()
-  examData.value.nameSubject = examInfoForm.value.nameSubject.trim()
-  examData.value.code = examInfoForm.value.code.trim() || examData.value.code
-  examData.value.time = examInfoForm.value.time.trim()
-  examData.value.status = examInfoForm.value.status
-  examData.value.description = examInfoForm.value.description.trim()
-  isEditingExamInfo.value = false
-  showToast('success', 'Đã lưu', 'Thông tin đề thi đã được cập nhật!')
+  if (examData.value.questions.length === 0) {
+    showToast('warning', 'Thiếu câu hỏi', 'Đề thi phải có ít nhất 1 câu hỏi!')
+    return
+  }
+  isSaving.value = true
+  try {
+    const updated = await updateExamApi(examData.value.id, {
+      name: examInfoForm.value.nameExam.trim(),
+      subjectId: examInfoForm.value.subjectId,
+      duration: Number(examInfoForm.value.duration),
+      isPublic: examInfoForm.value.isPublic,
+      questions: serializeQuestionsForApi(examData.value.questions),
+    })
+    examData.value = mapDtoToExamMeta(updated)
+    hasUnsavedQuestionChanges.value = false
+    lockedQuestionIds.value.clear()
+    startEditExamInfo()
+    showToast('success', 'Đã lưu', 'Thông tin đề thi và danh sách câu hỏi đã được lưu!')
+  } catch (error: any) {
+    showToast('error', 'Cập nhật thất bại', error.message || 'Không thể lưu thông tin đề thi')
+  } finally {
+    isSaving.value = false
+  }
 }
 
 // Filtering Questions
@@ -1294,10 +1075,10 @@ const filteredQuestionNumbers = computed(() => new Set(filteredQuestions.value.m
 const difficultyStats = computed(() => {
   const total = examData.value.questions.length || 1
   const levels: { label: DifficultyLevel; barClass: string }[] = [
-    { label: 'Nhận biết', barClass: 'bg-emerald-500' },
-    { label: 'Thông hiểu', barClass: 'bg-sky-500' },
-    { label: 'Vận dụng', barClass: 'bg-amber-500' },
-    { label: 'Vận dụng cao', barClass: 'bg-rose-500' },
+    { label: 'Dễ', barClass: 'bg-emerald-500' },
+    { label: 'Trung bình', barClass: 'bg-sky-500' },
+    { label: 'Khó', barClass: 'bg-amber-500' },
+    { label: 'Rất khó', barClass: 'bg-rose-500' },
   ]
   return levels.map((lvl) => {
     const count = examData.value.questions.filter((q) => q.difficulty === lvl.label).length
@@ -1315,22 +1096,26 @@ const isQuestionModalOpen = ref(false)
 const editingQuestionId = ref<number | null>(null)
 const showCodeInput = ref(false)
 
-const createEmptyQuestionForm = (): ExamQuestion => ({
-  id: 0,
-  questionNumber: examData.value.questions.length + 1,
-  score: '1.0',
-  difficulty: 'Nhận biết',
-  chapter: '',
-  content: '',
-  codeSnippet: '',
-  options: [
-    { id: 'A', content: '' },
-    { id: 'B', content: '' },
-    { id: 'C', content: '' },
-    { id: 'D', content: '' },
-  ],
-  correctAnswer: 'A',
-})
+const createEmptyQuestionForm = (): ExamQuestion => {
+  const nextCount = examData.value.questions.length + 1
+  const suggestedScore = Number((MAX_EXAM_SCORE / nextCount).toFixed(2))
+  return {
+    id: 0,
+    questionNumber: nextCount,
+    score: String(suggestedScore),
+    difficulty: 'Dễ',
+    chapter: '',
+    content: '',
+    codeSnippet: '',
+    options: [
+      { id: 'A', content: '' },
+      { id: 'B', content: '' },
+      { id: 'C', content: '' },
+      { id: 'D', content: '' },
+    ],
+    correctAnswer: 'A',
+  }
+}
 
 const questionForm = ref<ExamQuestion>(createEmptyQuestionForm())
 
@@ -1353,6 +1138,20 @@ const openEditQuestionModal = (q: ExamQuestion) => {
   isQuestionModalOpen.value = true
 }
 
+const serializeQuestionsForApi = (list: ExamQuestion[]) =>
+  list.map((q) => ({
+    id: q.id > 0 ? q.id : null,
+    chapterId: q.chapterId || null,
+    level: q.difficulty,
+    content: q.content.trim(),
+    points: parseFloat(q.score) || 0,
+    answers: q.options.map((opt) => ({
+      answerId: opt.answerId || null,
+      text: opt.content.trim(),
+      isCorrect: q.correctAnswer === opt.id,
+    })),
+  }))
+
 const saveQuestionForm = async () => {
   if (!questionForm.value.content.trim()) {
     showToast('warning', 'Thiếu nội dung', 'Vui lòng nhập nội dung câu hỏi!')
@@ -1364,45 +1163,90 @@ const saveQuestionForm = async () => {
     return
   }
 
-  const formattedScore = String(parseFloat(questionForm.value.score) || 1.0)
-  const cleanCode = showCodeInput.value && questionForm.value.codeSnippet?.trim()
-    ? questionForm.value.codeSnippet.trim()
-    : undefined
+  const parsedScore = Number(questionForm.value.score)
+  if (!Number.isFinite(parsedScore) || parsedScore < 0 || parsedScore > MAX_EXAM_SCORE) {
+    showToast('warning', 'Điểm số không hợp lệ', `Điểm mỗi câu hỏi phải từ 0 đến ${MAX_EXAM_SCORE} điểm!`)
+    return
+  }
+
+  const clampedScore = Number(parsedScore.toFixed(2))
+  const formattedScore = String(clampedScore)
+  const nextQuestions = examData.value.questions.map((q) => ({
+    ...q,
+    options: q.options.map((o) => ({ ...o })),
+  }))
+
+  let targetIndex = -1
+  let shouldRebalance = false
 
   if (editingQuestionId.value !== null) {
-    // Update existing question
-    const idx = examData.value.questions.findIndex((q) => q.id === editingQuestionId.value)
+    const idx = nextQuestions.findIndex((q) => q.id === editingQuestionId.value)
     if (idx !== -1) {
-      examData.value.questions[idx] = {
+      const prevScore = Number(nextQuestions[idx]!.score) || 0
+      shouldRebalance = Math.abs(clampedScore - prevScore) > 0.001
+      targetIndex = idx
+      if (shouldRebalance && editingQuestionId.value !== 0) {
+        lockedQuestionIds.value.add(editingQuestionId.value)
+      }
+      nextQuestions[idx] = {
         ...questionForm.value,
         score: formattedScore,
-        codeSnippet: cleanCode,
-        chapter: questionForm.value.chapter?.trim() || undefined,
-        options: questionForm.value.options.map((opt) => ({ id: opt.id, content: opt.content.trim() })),
+        options: questionForm.value.options.map((opt) => ({
+          id: opt.id,
+          answerId: opt.answerId,
+          content: opt.content.trim(),
+        })),
       }
-      isQuestionModalOpen.value = false
-      showToast('success', 'Thành công', `Đã cập nhật Câu ${questionForm.value.questionNumber}!`)
     }
   } else {
-    // Add new question
-    const newId = Date.now()
-    const newNumber = examData.value.questions.length + 1
-    examData.value.questions.push({
-      id: newId,
-      questionNumber: newNumber,
+    shouldRebalance = true
+    targetIndex = nextQuestions.length
+    const tempId = -(Date.now() + nextQuestions.length)
+    lockedQuestionIds.value.add(tempId)
+    nextQuestions.push({
+      id: tempId,
+      questionNumber: nextQuestions.length + 1,
       score: formattedScore,
       difficulty: questionForm.value.difficulty,
       chapter: questionForm.value.chapter?.trim() || undefined,
       content: questionForm.value.content.trim(),
-      codeSnippet: cleanCode,
-      options: questionForm.value.options.map((opt) => ({ id: opt.id, content: opt.content.trim() })),
+      options: questionForm.value.options.map((opt) => ({
+        id: opt.id,
+        content: opt.content.trim(),
+      })),
       correctAnswer: questionForm.value.correctAnswer,
     })
-    isQuestionModalOpen.value = false
+  }
+
+  if (shouldRebalance && nextQuestions.length > 0) {
+    const pointItems = nextQuestions.map((q) => ({ points: Number(q.score) || 0 }))
+    const lockedIdxSet = new Set<number>()
+    nextQuestions.forEach((q, idx) => {
+      if (q.id !== 0 && lockedQuestionIds.value.has(q.id)) {
+        lockedIdxSet.add(idx)
+      }
+    })
+    rebalancePointsPreservingWeights(pointItems, targetIndex, lockedIdxSet, MAX_EXAM_SCORE)
+    nextQuestions.forEach((q, idx) => {
+      q.score = String(pointItems[idx]?.points ?? 0)
+    })
+  }
+
+  examData.value.questions = nextQuestions.map((q, idx) => ({
+    ...q,
+    questionNumber: idx + 1,
+  }))
+  hasUnsavedQuestionChanges.value = true
+  isQuestionModalOpen.value = false
+
+  if (editingQuestionId.value !== null) {
+    showToast('info', 'Chưa lưu vào hệ thống', `Đã cập nhật Câu ${questionForm.value.questionNumber}. Nhấn "Lưu thông tin" để hoàn tất!`)
+  } else {
     resetFilters()
-    showToast('success', 'Đã thêm câu hỏi', `Câu ${newNumber} đã được thêm vào đề thi!`)
+    const newNum = examData.value.questions.length
+    showToast('info', 'Chưa lưu vào hệ thống', `Đã thêm Câu ${newNum} vào bản nháp. Nhấn "Lưu thông tin" để lưu!`)
     await nextTick()
-    scrollToQuestion(newNumber)
+    scrollToQuestion(newNum)
   }
 }
 
@@ -1415,29 +1259,49 @@ const confirmDeleteQuestion = (q: ExamQuestion) => {
   isDeleteConfirmOpen.value = true
 }
 
-const executeDeleteQuestion = () => {
+const executeDeleteQuestion = async () => {
   if (!deletingQuestion.value) return
+  if (examData.value.questions.length <= 1) {
+    showToast('warning', 'Không thể xóa', 'Đề thi phải có ít nhất 1 câu hỏi!')
+    deletingQuestion.value = null
+    return
+  }
+
   const targetNum = deletingQuestion.value.questionNumber
-  examData.value.questions = examData.value.questions
+  if (deletingQuestion.value.id !== 0) {
+    lockedQuestionIds.value.delete(deletingQuestion.value.id)
+  }
+  const remaining = examData.value.questions
     .filter((q) => q.id !== deletingQuestion.value?.id)
-    .map((q, index) => ({
-      ...q,
-      questionNumber: index + 1,
-    }))
+    .map((q) => ({ ...q, options: q.options.map((o) => ({ ...o })) }))
   deletingQuestion.value = null
-  showToast('success', 'Đã xóa câu hỏi', `Đã xóa Câu ${targetNum} và cập nhật lại số thứ tự câu hỏi.`)
+
+  if (remaining.length > 0) {
+    const pointItems = remaining.map((q) => ({ points: Number(q.score) || 0 }))
+    rebalancePointsPreservingWeights(pointItems, -1, new Set<number>(), MAX_EXAM_SCORE)
+    remaining.forEach((q, idx) => {
+      q.score = String(pointItems[idx]?.points ?? 0)
+    })
+  }
+
+  examData.value.questions = remaining.map((q, idx) => ({
+    ...q,
+    questionNumber: idx + 1,
+  }))
+  hasUnsavedQuestionChanges.value = true
+  showToast('info', 'Chưa lưu vào hệ thống', `Đã xóa Câu ${targetNum}. Nhấn "Lưu thông tin" để lưu thay đổi!`)
 }
 
 // Styling Helpers
 const getDifficultyBadgeClass = (diff: DifficultyLevel) => {
   switch (diff) {
-    case 'Nhận biết':
+    case 'Dễ':
       return 'bg-emerald-50 text-emerald-700 border-emerald-200'
-    case 'Thông hiểu':
+    case 'Trung bình':
       return 'bg-sky-50 text-sky-700 border-sky-200'
-    case 'Vận dụng':
+    case 'Khó':
       return 'bg-amber-50 text-amber-700 border-amber-200'
-    case 'Vận dụng cao':
+    case 'Rất khó':
       return 'bg-rose-50 text-rose-700 border-rose-200'
   }
 }
@@ -1484,9 +1348,17 @@ const handlePrintExam = () => {
   window.print()
 }
 
-const handlePublishExam = () => {
-  examData.value.status = 'Xuất bản'
-  showToast('success', 'Đã xuất bản', `Đề thi "${examData.value.nameExam}" đã sẵn sàng để tổ chức ca thi!`)
+const handlePublishExam = async () => {
+  isSaving.value = true
+  try {
+    const updated = await updateExamApi(examData.value.id, { isPublic: true })
+    examData.value = mapDtoToExamMeta(updated)
+    showToast('success', 'Đã xuất bản', `Đề thi "${examData.value.nameExam}" đã sẵn sàng để tổ chức ca thi!`)
+  } catch (error: any) {
+    showToast('error', 'Xuất bản thất bại', error.message || 'Không thể xuất bản đề thi')
+  } finally {
+    isSaving.value = false
+  }
 }
 </script>
 

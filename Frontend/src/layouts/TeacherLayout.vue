@@ -8,7 +8,7 @@
         <div class="flex items-center gap-2 sm:gap-3 min-w-0">
           <button
             @click="isMobileMenuOpen = !isMobileMenuOpen"
-            class="md:hidden p-1.5 -ml-1 text-gray-700 hover:text-secondary hover:bg-gray-100 rounded-lg transition-colors cursor-pointer shrink-0"
+            class="md:hidden w-9 h-9 inline-flex items-center justify-center -ml-1 text-gray-700 hover:text-secondary hover:bg-gray-100 rounded-lg transition-colors cursor-pointer shrink-0"
             aria-label="Toggle navigation menu"
           >
             <Icon :name="isMobileMenuOpen ? 'x' : 'menu'" size="24" />
@@ -17,9 +17,15 @@
         </div>
         <router-link
           to="/teacher/profile"
-          class="border border-gray-200 bg-gray-100 w-9 h-9 sm:w-11 sm:h-11 rounded-full flex items-center justify-center cursor-pointer shrink-0"
+          class="border border-gray-200 bg-gray-100 w-9 h-9 sm:w-11 sm:h-11 rounded-full flex items-center justify-center cursor-pointer shrink-0 overflow-hidden"
         >
-          <Icon name="user" size="24" />
+          <img
+            v-if="headerAvatarUrl"
+            :src="headerAvatarUrl"
+            alt="Avatar"
+            class="w-full h-full object-cover"
+          />
+          <Icon v-else name="user" size="24" />
         </router-link>
       </div>
 
@@ -43,7 +49,7 @@
           </div>
           <button
             @click="isMobileMenuOpen = false"
-            class="p-2 text-white/70 hover:text-white hover:bg-white/10 rounded-xl transition-colors cursor-pointer"
+            class="w-9 h-9 inline-flex items-center justify-center shrink-0 text-white/70 hover:text-white hover:bg-white/10 rounded-xl transition-colors cursor-pointer"
             aria-label="Close menu"
           >
             <Icon name="x" size="24" color="white" />
@@ -99,22 +105,34 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Sidebar, { type MenuItem } from '@/components/custom/Sidebar.vue'
 import Icon from '@/components/custom/Icon.vue'
+import { logoutApi } from '@/api/auth.api'
+import { resolveMediaUrl } from '@/api/user.api'
+import { useAuthStore } from '@/stores/authStore'
 
 const route = useRoute()
 const router = useRouter()
+const authStore = useAuthStore()
 const isMobileMenuOpen = ref<boolean>(false)
+const headerAvatarUrl = computed(() => resolveMediaUrl(authStore.user?.avatar_url))
 
 const checkActive = (menuItem: MenuItem) => {
   return route.path.startsWith(menuItem.route)
 }
 
-const handleLogout = () => {
+const handleLogout = async () => {
   isMobileMenuOpen.value = false
-  router.push('/auth/login')
+  try {
+    await logoutApi()
+  } catch {
+    // Ignore logout API error and still clear local auth
+  } finally {
+    authStore.reset()
+    router.push('/auth/login')
+  }
 }
 
 const menu: MenuItem[] = [

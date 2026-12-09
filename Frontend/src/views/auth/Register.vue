@@ -28,7 +28,7 @@
       <div v-if="errorMessage" class="mb-4 p-3 text-sm text-red-600 bg-red-100 rounded-lg">
         {{ errorMessage }}
       </div>
-      <form @submit.prevent="handleRegister" class="mt-8">
+      <form @submit.prevent="handleRegister" autocomplete="off" class="mt-8">
         <div class="flex flex-col items-start gap-2">
           <label for="fullName" class="font-semibold text-xs text-[#62738B] uppercase"
             >Họ và tên</label
@@ -63,11 +63,12 @@
           /> -->
           <Input
             v-model="password"
-            placeholder="••••••••"
+            placeholder="Ít nhất 8 ký tự gồm chữ và số"
             variant="password"
             type="password"
             class="w-full"
           ></Input>
+          <PasswordStrengthMeter :password="password" :role="currentRole || 'student'" />
         </div>
         <div class="flex flex-col items-start gap-2 mt-2">
           <label for="confirmPassword" class="font-semibold text-xs text-[#62738B] uppercase"
@@ -119,8 +120,10 @@
 <script setup lang="ts">
 import Icon from '@/components/custom/Icon.vue'
 import Input from '@/components/custom/Input.vue'
+import PasswordStrengthMeter from '@/components/custom/PasswordStrengthMeter.vue'
 import ToastMessage from '@/components/custom/ToastMessage.vue'
-import { type Ref, inject, ref } from 'vue'
+import { validatePasswordByRole } from '@/utils/passwordPolicy'
+import { type Ref, inject, ref, watch } from 'vue'
 import { registerApi } from '@/api/auth.api'
 import { useRouter } from 'vue-router'
 
@@ -135,7 +138,22 @@ const errorMessage = ref('')
 const currentRole = inject<Ref<'student' | 'teacher'>>('authrole')
 const isOpenToastMessage = ref(false)
 
+if (currentRole) {
+  watch(currentRole, () => {
+    fullName.value = ''
+    email.value = ''
+    password.value = ''
+    confirmPassword.value = ''
+    errorMessage.value = ''
+  })
+}
+
 const handleRegister = async () => {
+  const pwdError = validatePasswordByRole(password.value, currentRole?.value || 'student')
+  if (pwdError) {
+    errorMessage.value = pwdError
+    return
+  }
   if (password.value !== confirmPassword.value) {
     errorMessage.value = 'Mật khẩu xác nhận không khớp. Vui lòng nhập lại'
     return

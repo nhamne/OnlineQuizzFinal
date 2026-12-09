@@ -1,207 +1,655 @@
 <template>
-  <!--Header-->
-  <div class="w-full flex flex-col pb-8 sm:pb-10">
-    <div class="w-full rounded-2xl overflow-hidden h-fit bg-white shadow-sm border border-gray-100">
-      <div class="w-full h-36 sm:h-48 md:h-60 overflow-hidden relative">
-        <img
-          class="w-full h-full object-cover object-[50%_70%]"
-          src="https://cdn-media.sforum.vn/storage/app/media/ctvseo_maihue/hinh-nen-1920-1080/hinh-nen-1920-1080-63.jpg"
-          alt="Profile banner"
-        />
-      </div>
-      <div class="-mt-14 sm:-mt-16 md:-mt-20 w-full px-4 sm:px-6 md:px-10 relative z-10 flex flex-col sm:flex-row items-center sm:items-end gap-3 sm:gap-5 pb-5">
+  <div class="w-full h-full pb-10">
+    <Teleport to="body">
+      <ToastMessage
+        v-model="toastState.isOpen"
+        :type="toastState.type"
+        :label="toastState.label"
+        :content="toastState.content"
+        class="!fixed !top-5 !right-5 !z-[70]"
+      />
+    </Teleport>
+
+    <div v-if="isLoading" class="bg-white rounded-3xl shadow-sm p-12 text-center text-sm text-gray-400">
+      Đang tải thông tin tài khoản...
+    </div>
+
+    <template v-else>
+      <div class="w-full shadow-lg rounded-3xl overflow-hidden bg-white">
+        <!-- Cover Image -->
         <div
-          class="group w-28 h-28 sm:w-36 sm:h-36 md:w-40 md:h-40 rounded-full relative bg-white shadow-md p-1.5 cursor-pointer z-20 shrink-0"
-          @click="triggerFileInput"
+          class="relative w-full h-36 sm:h-44 bg-gradient-to-r from-primary via-secondary to-sky-500 overflow-hidden group"
         >
-          <input type="file" class="hidden" ref="fileInput" />
           <img
-            src="https://img.meta.com.vn/Data/image/2021/09/22/anh-meo-cute-de-thuong-dang-yeu-16.jpg"
-            class="w-full h-full object-cover rounded-full"
+            v-if="resolvedCoverUrl"
+            :src="resolvedCoverUrl"
+            alt="Ảnh bìa"
+            class="w-full h-full object-cover"
           />
-          <!-- Lớp phủ đen sẽ hiện lên khi hover vào container (group) -->
-          <div
-            class="absolute inset-1.5 rounded-full bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
-          >
-            <Icon name="camera" color="white" size="26" />
+          <div class="absolute top-3 right-3 sm:top-4 sm:right-4 flex items-center gap-2 z-10">
+            <button
+              type="button"
+              @click="openMediaModal('cover')"
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/55 hover:bg-black/75 text-white text-xs sm:text-sm font-semibold backdrop-blur-xs transition-colors cursor-pointer"
+            >
+              <Icon name="edit" size="16" color="white" />
+              <span>Đổi ảnh bìa</span>
+            </button>
           </div>
         </div>
-        <div class="mt-2 sm:mt-8 md:mt-16 flex-1 flex flex-col sm:flex-row justify-between items-center sm:items-end gap-3 w-full text-center sm:text-left sm:pb-1">
-          <div class="flex flex-col gap-0.5 sm:gap-1">
-            <div class="text-xl sm:text-2xl font-bold text-primary/90">Nguyễn Văn A</div>
-            <div class="text-xs sm:text-sm font-medium text-gray-500">
-              {{ currentRole == 'student' ? 'Sinh viên' : 'Giáo viên' }}
+
+        <div class="w-full px-5 sm:px-8 pb-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+          <div class="flex items-start gap-4 relative z-10">
+            <!-- Avatar -->
+            <div class="relative shrink-0 group -mt-12 sm:-mt-14">
+              <div
+                @click="openMediaModal('avatar')"
+                title="Nhấn để đổi ảnh đại diện"
+                class="w-24 h-24 sm:w-28 sm:h-28 rounded-full border-4 border-white bg-primary text-white text-2xl sm:text-3xl font-bold flex items-center justify-center shadow-md overflow-hidden select-none cursor-pointer relative"
+              >
+                <img
+                  v-if="resolvedAvatarUrl"
+                  :src="resolvedAvatarUrl"
+                  alt="Ảnh đại diện"
+                  class="w-full h-full object-cover"
+                />
+                <span v-else>{{ userInitials }}</span>
+                <div
+                  class="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
+                >
+                  <Icon name="edit" size="22" color="white" />
+                </div>
+              </div>
+              <button
+                type="button"
+                @click="openMediaModal('avatar')"
+                title="Đổi ảnh đại diện"
+                class="absolute bottom-0 right-0 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white border border-gray-200 shadow-md flex items-center justify-center text-gray-700 hover:text-primary hover:bg-blue-50 transition-colors cursor-pointer"
+              >
+                <Icon name="edit" size="16" />
+              </button>
+            </div>
+            <div class="flex flex-col pt-3 sm:pt-4 pb-1">
+              <div class="text-xl sm:text-2xl font-bold text-black/85">{{ displayFullName }}</div>
+              <div class="text-sm font-medium text-gray-500">{{ roleLabel }} • {{ email }}</div>
             </div>
           </div>
-          <div class="w-full sm:w-auto flex items-center justify-center">
-            <Button color="secondary" icon="save" class="w-full sm:w-auto" @click="checkValidate()">Lưu thay đổi</Button>
+          <Button
+            variant="primary"
+            icon="save"
+            :disabled="isSaving"
+            @click="handleSubmit"
+          >
+            {{ isSaving ? 'Đang lưu...' : activeTab === 'personal' ? 'Lưu thay đổi' : 'Đổi mật khẩu' }}
+          </Button>
+        </div>
+      </div>
+
+      <!-- Popup tải & chỉnh sửa ảnh đại diện / ảnh bìa kiểu Zalo -->
+      <ImageCropModal
+        v-model="isMediaModalOpen"
+        :mode="mediaModalMode"
+        :currentImageUrl="mediaModalMode === 'cover' ? resolvedCoverUrl : resolvedAvatarUrl"
+        :isSubmitting="isUploadingMedia"
+        @save="handleSaveCroppedMedia"
+        @remove="handleRemoveMedia(mediaModalMode)"
+      />
+
+      <!-- Tab -->
+      <div class="w-full flex gap-3 sm:gap-4 mt-8">
+        <button
+          type="button"
+          class="flex items-center gap-2 py-2.5 px-5 rounded-xl font-medium transition-all duration-200 cursor-pointer"
+          :class="
+            activeTab === 'personal'
+              ? 'bg-primary text-white shadow-md'
+              : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50'
+          "
+          @click="activeTab = 'personal'"
+        >
+          <Icon name="user-line" size="20" />
+          <span>Thông tin cá nhân</span>
+        </button>
+        <button
+          type="button"
+          class="flex items-center gap-2 py-2.5 px-5 rounded-xl font-medium transition-all duration-200 cursor-pointer"
+          :class="
+            activeTab === 'security'
+              ? 'bg-primary text-white shadow-md'
+              : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50'
+          "
+          @click="activeTab = 'security'"
+        >
+          <Icon name="shield-quarter" size="20" />
+          <span>Bảo mật</span>
+        </button>
+      </div>
+
+      <!-- Tab Thông tin cá nhân -->
+      <div
+        v-if="activeTab === 'personal'"
+        class="mt-6 w-full bg-white rounded-3xl p-6 sm:p-8 shadow-lg border border-gray-100"
+      >
+        <div class="flex items-center gap-2 text-lg sm:text-xl font-semibold text-black/80">
+          <Icon name="user-id-card" size="24" />
+          <span>Thông tin cá nhân</span>
+        </div>
+        <div class="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-5">
+          <div>
+            <span class="text-sm font-medium text-gray-700">Họ và tên đệm</span>
+            <Input v-model="lastName" placeholder="VD: Nguyễn Văn" />
+          </div>
+          <div>
+            <span class="text-sm font-medium text-gray-700">Tên <span class="text-red-500">*</span></span>
+            <Input v-model="firstName" variant="required" placeholder="VD: An" />
+          </div>
+          <div>
+            <span class="text-sm font-medium text-gray-700">Ngày sinh</span>
+            <DatePicker
+              v-model="dateOfBirth"
+              placeholder="Chọn ngày sinh"
+              :enableTimePicker="false"
+            />
+          </div>
+          <div>
+            <span class="text-sm font-medium text-gray-700">Giới tính</span>
+            <DropdownFilter v-model="gender" :list="genderList" />
+          </div>
+          <div>
+            <span class="text-sm font-medium text-gray-700">Số điện thoại</span>
+            <Input v-model="phoneNumber" placeholder="Nhập 10 chữ số" />
+          </div>
+          <div>
+            <span class="text-sm font-medium text-gray-700">Email <span class="text-red-500">*</span></span>
+            <Input v-model="email" variant="required" placeholder="email@example.com" />
           </div>
         </div>
       </div>
-    </div>
 
-    <!-- Tabs -->
-    <div class="flex items-center gap-2 sm:gap-5 mt-4 sm:mt-5 border-b border-gray-200">
-      <div
-        @click="currentTab = 'personal'"
-        :class="
-          currentTab == 'personal'
-            ? 'text-secondary border-secondary font-bold'
-            : 'border-transparent text-gray-500 hover:text-secondary font-medium'
-        "
-        class="flex-1 sm:flex-none justify-center py-3 px-3 sm:px-4 border-b-2 flex items-center gap-2 transition-all cursor-pointer text-sm sm:text-base -mb-[2px]"
-      >
-        <Icon name="user-line" size="20" />
-        <span class="whitespace-nowrap">Thông tin cá nhân</span>
-      </div>
-      <div
-        @click="currentTab = 'security'"
-        :class="
-          currentTab == 'security'
-            ? 'text-secondary border-secondary font-bold'
-            : 'border-transparent text-gray-500 hover:text-secondary font-medium'
-        "
-        class="flex-1 sm:flex-none justify-center border-b-2 py-3 px-3 sm:px-4 flex items-center gap-2 transition-all cursor-pointer text-sm sm:text-base -mb-[2px]"
-      >
-        <Icon name="lock" size="20" />
-        <span class="whitespace-nowrap">Bảo mật</span>
-      </div>
-    </div>
+      <!-- Tab Bảo mật -->
+      <div v-if="activeTab === 'security'" class="mt-6 flex flex-col gap-6">
+        <!-- Đổi mật khẩu -->
+        <div class="w-full bg-white rounded-3xl p-6 sm:p-8 shadow-lg border border-gray-100">
+          <div class="flex items-center gap-2 text-lg sm:text-xl font-semibold text-black/80">
+            <Icon name="shield-quarter" size="24" />
+            <span>Đổi mật khẩu</span>
+          </div>
+          <p v-if="role === 'admin'" class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2 mt-3">
+            Chính sách tài khoản quản trị: mật khẩu mới tối thiểu 12 ký tự, gồm chữ in hoa, chữ thường, chữ số và ký tự đặc biệt.
+          </p>
+          <div class="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-5">
+            <div class="sm:col-span-2">
+              <span class="text-sm font-medium text-gray-700">Mật khẩu hiện tại</span>
+              <Input
+                v-model="currentPassword"
+                variant="password"
+                type="password"
+                placeholder="Nhập mật khẩu hiện tại"
+              />
+            </div>
+            <div>
+              <span class="text-sm font-medium text-gray-700">Mật khẩu mới</span>
+              <Input
+                v-model="newPassword"
+                variant="password"
+                type="password"
+                :placeholder="role === 'admin' ? 'Ít nhất 12 ký tự mạnh' : 'Ít nhất 8 ký tự gồm chữ và số'"
+              />
+              <PasswordStrengthMeter :password="newPassword" :role="role" />
+            </div>
+            <div>
+              <span class="text-sm font-medium text-gray-700">Xác nhận mật khẩu mới</span>
+              <Input
+                v-model="confirmPassword"
+                variant="password"
+                type="password"
+                placeholder="Nhập lại mật khẩu mới"
+              />
+            </div>
+          </div>
+        </div>
 
-    <!-- Tab Thông tin cá nhân -->
-    <div
-      v-show="currentTab === 'personal'"
-      class="flex flex-col mt-4 sm:mt-5 p-4 sm:p-6 rounded-2xl bg-white shadow-sm border border-gray-100"
-    >
-      <div class="font-bold text-base sm:text-[17px] text-black/90">Thông tin cá nhân</div>
-      <div class="text-xs sm:text-sm mt-0.5 text-gray-500">Cập nhật thông tin cá nhân của bạn</div>
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-5 mt-4">
-        <div>
-          <div class="text-black/80 font-medium text-xs sm:text-sm mb-1.5">Họ</div>
-          <Input v-model="firstName" placeholder="Nhập họ của bạn" variant="required"></Input>
-        </div>
-        <div>
-          <div class="text-black/80 font-medium text-xs sm:text-sm mb-1.5">Tên</div>
-          <Input v-model="lastName" placeholder="Nhập tên của bạn" variant="required"></Input>
-        </div>
-        <div>
-          <div class="text-black/80 font-medium text-xs sm:text-sm mb-1.5">Ngày sinh</div>
-          <DatePicker
-            v-model="dateOfBirth"
-            :enableTimePicker="false"
-            placeholder="Nhập ngày sinh"
-          />
-        </div>
-        <div>
-          <div class="text-black/80 font-medium text-xs sm:text-sm mb-1.5">Giới tính</div>
-          <DropdownFilter v-model="gender" :list="genderList"></DropdownFilter>
-        </div>
-        <div>
-          <div class="text-black/80 font-medium text-xs sm:text-sm mb-1.5">Số điện thoại</div>
-          <Input v-model="phoneNumber" placeholder="Nhập số điện thoại" variant="required"></Input>
-        </div>
-        <div>
-          <div class="text-black/80 font-medium text-xs sm:text-sm mb-1.5">Email</div>
-          <Input v-model="email" placeholder="Nhập email" variant="required"></Input>
-        </div>
-      </div>
-    </div>
+        <!-- Bảo mật 2 lớp (2FA) dành cho Quản trị viên & tùy chọn cho Giáo viên -->
+        <div
+          v-if="canUse2FA"
+          class="w-full bg-white rounded-3xl p-6 sm:p-8 shadow-lg border border-gray-100 flex flex-col gap-4"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+              <Icon name="check-shield" size="24" class="text-primary" />
+              <div>
+                <div class="text-lg font-semibold text-gray-900">Xác thực 2 lớp (2FA)</div>
+                <p class="text-xs text-gray-500">
+                  {{
+                    role === 'admin'
+                      ? 'Bảo vệ tài khoản quản trị bằng Google Authenticator (TOTP).'
+                      : 'Tùy chọn bảo vệ tài khoản giáo viên và ngân hàng đề thi bằng Google Authenticator.'
+                  }}
+                </p>
+              </div>
+            </div>
+            <span
+              class="px-3 py-1 rounded-full text-xs font-bold border"
+              :class="
+                twoFactorEnabled
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-gray-100 text-gray-600 border-gray-200'
+              "
+            >
+              {{ twoFactorEnabled ? 'Đang bật 2FA' : 'Chưa bật' }}
+            </span>
+          </div>
 
-    <!-- Tab Bảo mật -->
-    <div
-      v-show="currentTab === 'security'"
-      class="flex flex-col mt-4 sm:mt-5 p-4 sm:p-6 rounded-2xl bg-white shadow-sm border border-gray-100"
-    >
-      <div class="font-bold text-base sm:text-[17px] text-black/90">Đổi mật khẩu</div>
-      <div class="text-xs sm:text-sm mt-0.5 text-gray-500">Cập nhật mật khẩu mới</div>
-      <div class="flex flex-col gap-3.5 sm:gap-5 mt-4">
-        <div>
-          <div class="text-black/80 font-medium text-xs sm:text-sm mb-1.5">Mật khẩu hiện tại</div>
-          <Input
-            v-model="currentPassword"
-            placeholder="Nhập mật khẩu hiện tại của bạn"
-            variant="password"
-            type="password"
-          ></Input>
-        </div>
-        <div>
-          <div class="text-black/80 font-medium text-xs sm:text-sm mb-1.5">Mật khẩu mới</div>
-          <Input
-            v-model="newPassword"
-            placeholder="Nhập mật khẩu mới"
-            variant="password"
-            type="password"
-            message="Mật khẩu mới"
-          ></Input>
-        </div>
-        <div>
-          <div class="text-black/80 font-medium text-xs sm:text-sm mb-1.5">Xác nhận mật khẩu mới</div>
-          <Input
-            v-model="confirmPassword"
-            placeholder="Xác nhận mật khẩu mới"
-            variant="password"
-            type="password"
-          ></Input>
+          <div
+            v-if="isForce2FARequired && !twoFactorEnabled"
+            class="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs sm:text-sm text-red-700 font-medium"
+          >
+            Hệ thống đang bật chính sách bắt buộc 2FA cho Quản trị viên. Vui lòng quét mã QR và kích hoạt 2FA bên dưới để mở khóa toàn bộ chức năng quản trị.
+          </div>
+
+          <!-- Trạng thái chưa bật -->
+          <div v-if="!twoFactorEnabled && !twoFactorSetupData" class="pt-2">
+            <Button variant="primary" icon="check-shield" :disabled="isProcessing2FA" @click="handleStartSetup2FA">
+              {{ isProcessing2FA ? 'Đang tạo mã QR...' : 'Thiết lập 2FA bằng QR' }}
+            </Button>
+          </div>
+
+          <!-- Bước quét QR & xác nhận bật -->
+          <div
+            v-if="!twoFactorEnabled && twoFactorSetupData"
+            class="p-4 sm:p-5 rounded-2xl bg-gray-50 border border-gray-200 flex flex-col sm:flex-row gap-5 items-center"
+          >
+            <img
+              :src="twoFactorSetupData.qrCodeDataUrl"
+              alt="QR Code 2FA"
+              class="w-44 h-44 rounded-xl border border-gray-200 bg-white p-2 shrink-0"
+            />
+            <div class="flex-1 min-w-0 space-y-3 w-full">
+              <div class="text-xs sm:text-sm text-gray-700">
+                1. Quét mã QR bằng <strong>Google Authenticator</strong> hoặc nhập khóa thủ công:
+              </div>
+              <div class="px-3 py-2 rounded-lg bg-white border border-gray-200 font-mono text-xs text-gray-800 break-all select-all">
+                {{ twoFactorSetupData.secret }}
+              </div>
+              <div class="text-xs sm:text-sm text-gray-700">
+                2. Nhập mã 6 chữ số hiển thị trên ứng dụng để kích hoạt:
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <input
+                  v-model="twoFactorCode"
+                  type="text"
+                  inputmode="numeric"
+                  maxlength="6"
+                  placeholder="Nhập mã 6 số"
+                  class="w-40 px-3 py-2 text-center font-bold tracking-widest border border-gray-300 rounded-xl bg-white outline-none focus:border-primary"
+                />
+                <Button variant="primary" :disabled="isProcessing2FA" @click="handleEnable2FA">
+                  Kích hoạt 2FA
+                </Button>
+                <Button variant="secondary" @click="twoFactorSetupData = null">Hủy</Button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Trạng thái đang bật -> Form tắt an toàn -->
+          <div v-if="twoFactorEnabled" class="p-4 rounded-2xl bg-gray-50 border border-gray-200 space-y-3">
+            <div class="text-xs text-gray-600 font-medium">
+              Để tắt 2FA, nhập mật khẩu hiện tại và mã 6 chữ số từ ứng dụng Authenticator:
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+              <Input
+                v-model="disable2FAPassword"
+                variant="password"
+                type="password"
+                placeholder="Mật khẩu hiện tại"
+              />
+              <input
+                v-model="disable2FACode"
+                type="text"
+                inputmode="numeric"
+                maxlength="6"
+                placeholder="Mã 6 chữ số"
+                class="h-[42px] px-3 text-center font-bold tracking-widest border border-gray-300 rounded-xl bg-white outline-none focus:border-primary"
+              />
+              <Button variant="outline" :disabled="isProcessing2FA" @click="handleDisable2FA">
+                Tắt 2FA
+              </Button>
+            </div>
+          </div>
         </div>
       </div>
-    </div>
-    <!-- <input type="file" class="outline-none w-full" placeholder="xinchao" /> -->
-    <ToastMessage
-      v-model="isOpenToastMessage"
-      type="warning"
-      label="Cảnh báo"
-      content="Vui lòng nhập đủ thông tin!"
-    ></ToastMessage>
+    </template>
   </div>
 </template>
 
-<script lang="ts" setup>
-import Icon from '@/components/custom/Icon.vue'
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import Button from '@/components/custom/Button.vue'
+import Icon from '@/components/custom/Icon.vue'
 import Input from '@/components/custom/Input.vue'
-import DatePicker from '@/components/custom/DatePicker.vue'
 import DropdownFilter from '@/components/custom/DropdownFilter.vue'
-import { type Ref, inject, ref } from 'vue'
+import DatePicker from '@/components/custom/DatePicker.vue'
+import PasswordStrengthMeter from '@/components/custom/PasswordStrengthMeter.vue'
 import ToastMessage from '@/components/custom/ToastMessage.vue'
+import { validatePasswordByRole } from '@/utils/passwordPolicy'
+import ImageCropModal from '@/components/custom/ImageCropModal.vue'
+import { useAuthStore } from '@/stores/authStore'
+import {
+  changePasswordApi,
+  disableMy2FAApi,
+  enableMy2FAApi,
+  getMy2FAStatusApi,
+  getProfileApi,
+  resolveMediaUrl,
+  setupMy2FAApi,
+  updateMyMediaApi,
+  updateProfileApi,
+} from '@/api/user.api'
 
-const currentRole = inject<Ref<'student' | 'teacher'>>('authrole')
+const route = useRoute()
+const authStore = useAuthStore()
+const activeTab = ref<'personal' | 'security'>(
+  route.query.tab === 'security' ? 'security' : 'personal',
+)
+const isForce2FARequired = computed(
+  () =>
+    role.value === 'admin' &&
+    (route.query.force2fa === '1' || Boolean(authStore.user?.require2FASetup)),
+)
 
-const currentTab = ref('personal')
+watch(
+  () => route.query.tab,
+  (tab) => {
+    if (tab === 'security') activeTab.value = 'security'
+    else if (tab === 'personal') activeTab.value = 'personal'
+  },
+)
+const isLoading = ref(true)
+const isSaving = ref(false)
+const isUploadingMedia = ref(false)
+const isMediaModalOpen = ref(false)
+const mediaModalMode = ref<'avatar' | 'cover'>('avatar')
+
+const toastState = ref({
+  isOpen: false,
+  type: 'success' as 'info' | 'success' | 'warning' | 'error',
+  label: '',
+  content: '',
+})
+
+const showToast = (
+  type: 'info' | 'success' | 'warning' | 'error',
+  label: string,
+  content: string,
+) => {
+  toastState.value = { isOpen: true, type, label, content }
+}
 
 const firstName = ref('')
 const lastName = ref('')
-const email = ref('')
+const dateOfBirth = ref<Date | string | null>(null)
+const gender = ref('male')
 const phoneNumber = ref('')
+const email = ref('')
+const role = ref(authStore.user?.role || 'student')
+const avatarUrl = ref<string | null>(authStore.user?.avatar_url || null)
+const coverUrl = ref<string | null>(authStore.user?.cover_url || null)
+
+const resolvedAvatarUrl = computed(() => resolveMediaUrl(avatarUrl.value))
+const resolvedCoverUrl = computed(() => resolveMediaUrl(coverUrl.value))
+
 const currentPassword = ref('')
 const newPassword = ref('')
 const confirmPassword = ref('')
-const dateOfBirth = ref(new Date())
 
-const isOpenToastMessage = ref<boolean>(false)
+// 2FA state (Admin & optional Teacher)
+const canUse2FA = computed(() => role.value === 'admin' || role.value === 'teacher')
+const twoFactorEnabled = ref(false)
+const twoFactorSetupData = ref<{ secret: string; qrCodeDataUrl: string } | null>(null)
+const twoFactorCode = ref('')
+const disable2FAPassword = ref('')
+const disable2FACode = ref('')
+const isProcessing2FA = ref(false)
 
-const checkValidate = () => {
-  if (
-    firstName.value.trim() === '' ||
-    lastName.value.trim() === '' ||
-    email.value.trim() === '' ||
-    phoneNumber.value.trim() === ''
-  ) {
-    isOpenToastMessage.value = true
+const fetch2FAStatusIfAdmin = async () => {
+  if (!canUse2FA.value) return
+  try {
+    const res = await getMy2FAStatusApi()
+    twoFactorEnabled.value = Boolean(res.enabled)
+  } catch {
+    // ignore
   }
 }
 
-const gender = ref('male')
-const genderList = ref([
-  { name: 'Nam', key: 'male' },
-  { name: 'Nữ', key: 'female' },
-  { name: 'Khác', key: 'other' },
-])
+const handleStartSetup2FA = async () => {
+  isProcessing2FA.value = true
+  try {
+    const res = await setupMy2FAApi()
+    twoFactorSetupData.value = { secret: res.secret, qrCodeDataUrl: res.qrCodeDataUrl }
+    twoFactorCode.value = ''
+  } catch (err: any) {
+    showToast('error', 'Lỗi thiết lập 2FA', err.message || 'Không thể tạo mã QR')
+  } finally {
+    isProcessing2FA.value = false
+  }
+}
 
-const fileInput = ref<HTMLInputElement | null>(null)
+const handleEnable2FA = async () => {
+  isProcessing2FA.value = true
+  try {
+    await enableMy2FAApi(twoFactorCode.value)
+    twoFactorEnabled.value = true
+    twoFactorSetupData.value = null
+    twoFactorCode.value = ''
+    authStore.updateUser({
+      two_factor_enabled: true,
+      require2FASetup: false,
+    })
+    showToast('success', 'Đã bật 2FA', 'Tài khoản của bạn đã được bảo vệ bởi Google Authenticator.')
+  } catch (err: any) {
+    showToast('error', 'Kích hoạt thất bại', err.message || 'Mã xác thực không đúng')
+  } finally {
+    isProcessing2FA.value = false
+  }
+}
 
-const triggerFileInput = () => {
-  if (fileInput.value) {
-    fileInput.value.click()
+const handleDisable2FA = async () => {
+  isProcessing2FA.value = true
+  try {
+    await disableMy2FAApi(disable2FAPassword.value, disable2FACode.value)
+    twoFactorEnabled.value = false
+    disable2FAPassword.value = ''
+    disable2FACode.value = ''
+    authStore.updateUser({
+      two_factor_enabled: false,
+    })
+    showToast('info', 'Đã tắt 2FA', 'Xác thực 2 lớp cho tài khoản đã được tắt.')
+  } catch (err: any) {
+    showToast('error', 'Không thể tắt 2FA', err.message || 'Kiểm tra lại mật khẩu và mã 6 số')
+  } finally {
+    isProcessing2FA.value = false
+  }
+}
+
+const genderList = [
+  { key: 'male', name: 'Nam' },
+  { key: 'female', name: 'Nữ' },
+  { key: 'other', name: 'Khác' },
+]
+
+const displayFullName = computed(() => {
+  const full = [lastName.value, firstName.value].filter(Boolean).join(' ').trim()
+  return full || email.value || 'Người dùng'
+})
+
+const userInitials = computed(() => {
+  const parts = displayFullName.value.split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return 'U'
+  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase()
+  return `${parts[0]![0]}${parts[parts.length - 1]![0]}`.toUpperCase()
+})
+
+const roleLabel = computed(() => {
+  if (role.value === 'admin') return 'Quản trị viên'
+  if (role.value === 'teacher') return 'Giáo viên'
+  return 'Học sinh'
+})
+
+const fetchProfile = async () => {
+  isLoading.value = true
+  try {
+    const profile = await getProfileApi()
+    firstName.value = profile.first_name || ''
+    lastName.value = profile.last_name || ''
+    email.value = profile.email || ''
+    phoneNumber.value = profile.phone || ''
+    gender.value = profile.gender || 'male'
+    dateOfBirth.value = profile.birthday ? new Date(profile.birthday) : null
+    role.value = profile.role || authStore.user?.role || 'student'
+    avatarUrl.value = profile.avatar_url || null
+    coverUrl.value = profile.cover_url || null
+    authStore.updateUser({
+      first_name: profile.first_name,
+      last_name: profile.last_name,
+      email: profile.email,
+      avatar_url: profile.avatar_url,
+      cover_url: profile.cover_url,
+      two_factor_enabled: profile.two_factor_enabled,
+      password_changed_at: profile.password_changed_at,
+      daysSincePasswordChange: profile.daysSincePasswordChange,
+      passwordExpiredWarning: profile.passwordExpiredWarning,
+      require2FASetup: profile.require2FASetup,
+    })
+    await fetch2FAStatusIfAdmin()
+  } catch (error: any) {
+    showToast('error', 'Lỗi', error.message || 'Không thể tải thông tin cá nhân')
+  } finally {
+    isLoading.value = false
+  }
+}
+
+onMounted(() => {
+  fetchProfile()
+})
+
+const openMediaModal = (mode: 'avatar' | 'cover') => {
+  mediaModalMode.value = mode
+  isMediaModalOpen.value = true
+}
+
+const handleSaveCroppedMedia = async (croppedDataUrl: string) => {
+  const mode = mediaModalMode.value
+  isUploadingMedia.value = true
+  try {
+    const updated = await updateMyMediaApi(mode, croppedDataUrl)
+    avatarUrl.value = updated.avatar_url || null
+    coverUrl.value = updated.cover_url || null
+    authStore.updateUser({
+      avatar_url: updated.avatar_url,
+      cover_url: updated.cover_url,
+    })
+    isMediaModalOpen.value = false
+    showToast(
+      'success',
+      'Thành công',
+      mode === 'cover' ? 'Đã cập nhật ảnh bìa!' : 'Đã cập nhật ảnh đại diện!',
+    )
+  } catch (error: any) {
+    showToast('error', 'Tải ảnh thất bại', error.message || 'Không thể cập nhật ảnh')
+  } finally {
+    isUploadingMedia.value = false
+  }
+}
+
+const handleRemoveMedia = async (type: 'avatar' | 'cover') => {
+  isUploadingMedia.value = true
+  try {
+    const updated = await updateMyMediaApi(type, null)
+    avatarUrl.value = updated.avatar_url || null
+    coverUrl.value = updated.cover_url || null
+    authStore.updateUser({
+      avatar_url: updated.avatar_url,
+      cover_url: updated.cover_url,
+    })
+    isMediaModalOpen.value = false
+    showToast(
+      'success',
+      'Đã xóa ảnh',
+      type === 'cover' ? 'Đã đưa ảnh bìa về mặc định.' : 'Đã xóa ảnh đại diện.',
+    )
+  } catch (error: any) {
+    showToast('error', 'Thao tác thất bại', error.message || 'Không thể xóa ảnh')
+  } finally {
+    isUploadingMedia.value = false
+  }
+}
+
+const handleSubmit = async () => {
+  if (activeTab.value === 'personal') {
+    if (!firstName.value.trim() || !email.value.trim()) {
+      showToast('warning', 'Thiếu thông tin', 'Vui lòng nhập đầy đủ Tên và Email!')
+      return
+    }
+    if (phoneNumber.value.trim() && !/^\d{9,10}$/.test(phoneNumber.value.trim())) {
+      showToast('warning', 'Số điện thoại không hợp lệ', 'Số điện thoại phải gồm 9-10 chữ số!')
+      return
+    }
+    isSaving.value = true
+    try {
+      const birthdayStr = dateOfBirth.value
+        ? new Date(dateOfBirth.value).toISOString().slice(0, 10)
+        : null
+      const updated = await updateProfileApi({
+        first_name: firstName.value.trim(),
+        last_name: lastName.value.trim(),
+        email: email.value.trim(),
+        phone: phoneNumber.value.trim(),
+        birthday: birthdayStr,
+        gender: gender.value,
+      })
+      authStore.updateUser({
+        first_name: updated.first_name,
+        last_name: updated.last_name,
+        email: updated.email,
+      })
+      showToast('success', 'Thành công', 'Đã cập nhật thông tin cá nhân!')
+    } catch (error: any) {
+      showToast('error', 'Cập nhật thất bại', error.message || 'Không thể cập nhật thông tin')
+    } finally {
+      isSaving.value = false
+    }
+  } else {
+    if (!currentPassword.value || !newPassword.value || !confirmPassword.value) {
+      showToast('warning', 'Thiếu thông tin', 'Vui lòng nhập đầy đủ các trường mật khẩu!')
+      return
+    }
+    const pwdError = validatePasswordByRole(newPassword.value, role.value)
+    if (pwdError) {
+      showToast('warning', 'Mật khẩu chưa đạt yêu cầu', pwdError)
+      return
+    }
+    if (newPassword.value !== confirmPassword.value) {
+      showToast('warning', 'Không khớp', 'Xác nhận mật khẩu mới không trùng khớp!')
+      return
+    }
+    isSaving.value = true
+    try {
+      await changePasswordApi(currentPassword.value, newPassword.value)
+      currentPassword.value = ''
+      newPassword.value = ''
+      confirmPassword.value = ''
+      authStore.updateUser({
+        password_changed_at: new Date().toISOString(),
+        daysSincePasswordChange: 0,
+        passwordExpiredWarning: false,
+      })
+      showToast('success', 'Thành công', 'Đổi mật khẩu thành công!')
+    } catch (error: any) {
+      showToast('error', 'Đổi mật khẩu thất bại', error.message || 'Không thể đổi mật khẩu')
+    } finally {
+      isSaving.value = false
+    }
   }
 }
 </script>

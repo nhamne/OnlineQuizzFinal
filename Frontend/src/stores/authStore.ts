@@ -9,28 +9,78 @@ export interface UserData {
     role: string;
     first_name: string;
     last_name: string;
+    avatar_url?: string | null;
+    cover_url?: string | null;
+    two_factor_enabled?: boolean;
+    password_changed_at?: string | null;
+    daysSincePasswordChange?: number;
+    passwordExpiredWarning?: boolean;
+    require2FASetup?: boolean;
 }
 
 //khởi tạo store có mã định danh id là user_store
 export const useAuthStore = defineStore('user_store', () => {
-    //  khởi tạo state 
-    // lấy dữ liệu trong localstorage lên để F5 không bị mất khi đã đăng nhập
-    const user = ref<UserData | null>(JSON.parse(localStorage.getItem('user') || 'null'));
-    const token = ref<string | null>(localStorage.getItem('token') || null);
+    const getStoredUser = (): UserData | null => {
+        const raw = localStorage.getItem('user') || sessionStorage.getItem('user');
+        if (!raw) return null;
+        try {
+            return JSON.parse(raw);
+        } catch {
+            return null;
+        }
+    };
+
+    const getStoredToken = (): string | null => {
+        return localStorage.getItem('token') || sessionStorage.getItem('token') || null;
+    };
+
+    // khởi tạo state (hỗ trợ cả localStorage khi ghi nhớ đăng nhập và sessionStorage khi không ghi nhớ)
+    const user = ref<UserData | null>(getStoredUser());
+    const token = ref<string | null>(getStoredToken());
+
     // khởi tạo action
-    // hàm này được gọi khi bạn gọi api đăng nhập thành công -> truyền dữ liệu nhận được từ BE vào hàm này
-    const setAuth = (newUser: UserData, newtoken: string) => {
+    const setAuth = (newUser: UserData, newtoken: string, rememberMe = true) => {
         user.value = newUser;
         token.value = newtoken;
-        localStorage.setItem('user', JSON.stringify(newUser));
-        localStorage.setItem('token', newtoken)
+        const targetStorage = rememberMe ? localStorage : sessionStorage;
+        const otherStorage = rememberMe ? sessionStorage : localStorage;
+
+        otherStorage.removeItem('user');
+        otherStorage.removeItem('token');
+
+        targetStorage.setItem('user', JSON.stringify(newUser));
+        targetStorage.setItem('token', newtoken);
     }
+
+    const setToken = (newToken: string) => {
+        token.value = newToken;
+        if (localStorage.getItem('token') !== null) {
+            localStorage.setItem('token', newToken);
+        } else {
+            sessionStorage.setItem('token', newToken);
+        }
+    }
+
+    const updateUser = (partial: Partial<UserData>) => {
+        if (!user.value) return;
+        const nextUser: UserData = { ...user.value, ...partial };
+        user.value = nextUser;
+        if (localStorage.getItem('user') !== null) {
+            localStorage.setItem('user', JSON.stringify(nextUser));
+        } else if (sessionStorage.getItem('user') !== null) {
+            sessionStorage.setItem('user', JSON.stringify(nextUser));
+        }
+    }
+
     // hàm xử lý đăng xuất
     const reset = () => {
         user.value = null;
         token.value = null;
         localStorage.removeItem('user');
         localStorage.removeItem('token');
+        localStorage.removeItem('remembered_email');
+        sessionStorage.removeItem('user');
+        sessionStorage.removeItem('token');
     }
 
     // khởi tạo getter
@@ -38,6 +88,6 @@ export const useAuthStore = defineStore('user_store', () => {
         return token.value !== null;
     });
     return {
-        user, token, setAuth, reset, isLoggedIn
+        user, token, setAuth, setToken, updateUser, reset, isLoggedIn
     }
 })

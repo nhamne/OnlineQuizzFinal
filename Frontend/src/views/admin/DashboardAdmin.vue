@@ -1,321 +1,294 @@
 <template>
-  <div class="w-full h-full flex flex-col gap-6 sm:gap-8 pb-8">
-    <!-- Stat Cards Overview -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-5 w-full">
-      <!-- Card 1: Tổng người dùng -->
-      <div class="flex flex-col gap-4 bg-white p-4 sm:p-5 rounded-2xl border border-gray-100 shadow-sm">
-        <div class="flex justify-between items-center">
-          <span class="text-xs sm:text-sm font-bold uppercase tracking-wider text-gray-500">Tổng người dùng</span>
-          <div class="w-10 h-10 rounded-xl text-primary flex items-center justify-center bg-blue-50">
-            <Icon name="community" size="22"></Icon>
-          </div>
-        </div>
-        <span class="text-2xl sm:text-3xl font-bold text-black/85">1,268</span>
-        <div class="border-t border-gray-100 pt-3 mt-auto flex items-center gap-1.5 text-green-600 text-xs sm:text-sm font-semibold">
-          <Icon name="trending-up" size="18"></Icon>
-          <span>+15%</span>
-          <span class="text-gray-400 font-normal">so với tháng trước</span>
-        </div>
-      </div>
-
-      <!-- Card 2: Ca thi hôm nay -->
-      <div class="flex flex-col gap-4 bg-white p-4 sm:p-5 rounded-2xl border border-gray-100 shadow-sm">
-        <div class="flex justify-between items-center">
-          <span class="text-xs sm:text-sm font-bold uppercase tracking-wider text-gray-500">Ca thi hôm nay</span>
-          <div class="w-10 h-10 rounded-xl text-purple-700 flex items-center justify-center bg-purple-50">
-            <Icon name="calendar-alt" size="20"></Icon>
-          </div>
-        </div>
-        <span class="text-2xl sm:text-3xl font-bold text-black/85">12</span>
-        <div class="border-t border-gray-100 pt-3 mt-auto flex items-center gap-1.5 text-purple-700 text-xs sm:text-sm font-semibold">
-          <span>+5</span>
-          <span class="text-gray-400 font-normal">ca thi đang diễn ra</span>
-        </div>
-      </div>
-
-      <!-- Card 3: Báo cáo chờ xử lý -->
-      <div class="flex flex-col gap-4 bg-white p-4 sm:p-5 rounded-2xl border border-gray-100 shadow-sm">
-        <div class="flex justify-between items-center">
-          <span class="text-xs sm:text-sm font-bold uppercase tracking-wider text-gray-500">Báo cáo chờ xử lý</span>
-          <div class="w-10 h-10 rounded-xl text-red-600 flex items-center justify-center bg-red-50">
-            <Icon name="alert" size="22"></Icon>
-          </div>
-        </div>
-        <div class="flex items-center gap-3">
-          <span class="text-2xl sm:text-3xl font-bold text-red-600">24</span>
-          <div class="text-red-700 font-bold bg-red-100/70 text-[11px] px-2 py-0.5 rounded-md">
-            Cần xử lý ngay
-          </div>
-        </div>
-        <div class="border-t border-gray-100 pt-3 mt-auto flex items-center gap-1.5 text-red-600 text-xs sm:text-sm font-semibold">
-          <span>+5</span>
-          <span class="text-gray-400 font-normal">báo cáo mới hôm nay</span>
-        </div>
-      </div>
-
-      <!-- Card 4: Dung lượng lưu trữ -->
-      <div class="flex flex-col gap-3.5 bg-white p-4 sm:p-5 rounded-2xl border border-gray-100 shadow-sm">
-        <div class="flex justify-between items-center">
-          <span class="text-xs sm:text-sm font-bold uppercase tracking-wider text-gray-500">Dung lượng lưu trữ</span>
-          <div class="w-10 h-10 rounded-xl text-cyan-700 flex items-center justify-center bg-cyan-50">
-            <Icon name="hard-drive" size="22"></Icon>
-          </div>
-        </div>
-        <div>
-          <span class="text-2xl sm:text-3xl font-bold text-black/85">4.85</span>
-          <span class="text-xs sm:text-sm font-medium text-gray-400"> / 10 TB</span>
-        </div>
-        <div class="w-full bg-gray-100 h-2 rounded-full overflow-hidden">
-          <div class="bg-cyan-600 h-2 w-[48.5%] rounded-full"></div>
-        </div>
-        <div class="border-t border-gray-100 pt-3 mt-auto flex items-center gap-1.5 text-cyan-700 text-xs sm:text-sm font-semibold">
-          <span>5.15 TB</span>
-          <span class="text-gray-400 font-normal">còn trống</span>
-        </div>
-      </div>
+  <div class="w-full h-full flex flex-col gap-5 sm:gap-7 pb-8 sm:pb-10">
+    <div v-if="isLoading" class="bg-white rounded-2xl p-12 text-center text-sm text-gray-400 shadow-sm">
+      Đang tải dữ liệu thống kê hệ thống...
     </div>
 
-    <!-- Charts Section -->
-    <div class="flex flex-col xl:flex-row w-full gap-4 sm:gap-6">
-      <!-- Area Chart (Tăng trưởng hệ thống) -->
-      <div class="flex-1 min-w-0 bg-white rounded-2xl border border-gray-100 shadow-sm p-3.5 sm:p-5 overflow-hidden">
-        <apexchart
-          ref="chart1Ref"
-          type="area"
-          :height="chart1Height"
-          width="100%"
-          :options="chartOptions1"
-          :series="series1"
-        ></apexchart>
+    <template v-else>
+      <!-- Cảnh báo bảo mật tài khoản Quản trị viên (Slide 7: 2FA & Đổi mật khẩu 90 ngày) -->
+      <div
+        v-if="show2FAWarning || showPasswordExpiredWarning"
+        class="w-full flex flex-col gap-3"
+      >
+        <div
+          v-if="show2FAWarning"
+          class="bg-red-50 border border-red-200 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div class="flex items-start gap-3">
+            <div class="w-10 h-10 rounded-xl bg-red-100 text-red-600 flex items-center justify-center shrink-0">
+              <Icon name="check-shield" size="22" />
+            </div>
+            <div>
+              <div class="text-sm sm:text-base font-bold text-red-900">
+                Tài khoản Quản trị viên chưa bật xác thực 2 lớp (2FA)
+              </div>
+              <p class="text-xs sm:text-sm text-red-700 mt-0.5">
+                Theo chính sách bảo mật hệ thống, quản trị viên cần kích hoạt Google Authenticator (TOTP) để ngăn chặn truy cập trái phép.
+              </p>
+            </div>
+          </div>
+          <router-link
+            to="/admin/profile?tab=security"
+            class="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs sm:text-sm font-semibold whitespace-nowrap text-center transition-colors shrink-0"
+          >
+            Thiết lập 2FA ngay
+          </router-link>
+        </div>
+
+        <div
+          v-if="showPasswordExpiredWarning"
+          class="bg-amber-50 border border-amber-200 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div class="flex items-start gap-3">
+            <div class="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+              <Icon name="alert" size="22" />
+            </div>
+            <div>
+              <div class="text-sm sm:text-base font-bold text-amber-900">
+                Mật khẩu Quản trị viên đã quá 90 ngày chưa thay đổi
+              </div>
+              <p class="text-xs sm:text-sm text-amber-800 mt-0.5">
+                Lần đổi mật khẩu gần nhất đã cách đây {{ daysSincePasswordChange }} ngày. Vui lòng cập nhật mật khẩu mạnh mới (không trùng 5 mật khẩu gần nhất).
+              </p>
+            </div>
+          </div>
+          <router-link
+            to="/admin/profile?tab=security"
+            class="px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm font-semibold whitespace-nowrap text-center transition-colors shrink-0"
+          >
+            Đổi mật khẩu ngay
+          </router-link>
+        </div>
       </div>
 
-      <!-- Donut Chart (Câu hỏi theo môn) -->
-      <div class="w-full xl:w-[380px] shrink-0 bg-white rounded-2xl border border-gray-100 shadow-sm p-3.5 sm:p-5 overflow-hidden flex flex-col items-center">
-        <div class="w-full">
+      <!-- Stat Cards -->
+      <div class="w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
+        <!-- Card 1: Tổng người dùng -->
+        <div
+          class="bg-white rounded-2xl shadow-sm p-4 sm:p-5 lg:p-6 flex flex-col gap-2.5 sm:gap-3 border border-gray-100"
+        >
+          <div class="flex items-center justify-between">
+            <span class="text-sm sm:text-[15px] font-medium text-gray-500">Tổng người dùng</span>
+            <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+              <Icon name="community" size="20" />
+            </div>
+          </div>
+          <div class="text-2xl sm:text-3xl font-bold text-black/85">{{ stats.totalUsers }}</div>
+          <div class="text-xs text-gray-500">
+            <span class="font-semibold text-blue-600">{{ stats.teacherCount }}</span> giáo viên •
+            <span class="font-semibold text-emerald-600">{{ stats.studentCount }}</span> học sinh
+          </div>
+        </div>
+
+        <!-- Card 2: Ca thi hôm nay -->
+        <div
+          class="bg-white rounded-2xl shadow-sm p-4 sm:p-5 lg:p-6 flex flex-col gap-2.5 sm:gap-3 border border-gray-100"
+        >
+          <div class="flex items-center justify-between">
+            <span class="text-sm sm:text-[15px] font-medium text-gray-500">Ca thi hôm nay</span>
+            <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+              <Icon name="calendar-alt" size="20" />
+            </div>
+          </div>
+          <div class="text-2xl sm:text-3xl font-bold text-black/85">{{ stats.sessionsToday }}</div>
+          <div class="text-xs text-gray-500">
+            <span class="font-semibold text-emerald-600">{{ stats.runningSessions }}</span> ca thi đang diễn ra
+          </div>
+        </div>
+
+        <!-- Card 3: Vi phạm thi -->
+        <div
+          class="bg-white rounded-2xl shadow-sm p-4 sm:p-5 lg:p-6 flex flex-col gap-2.5 sm:gap-3 border border-gray-100"
+        >
+          <div class="flex items-center justify-between">
+            <span class="text-sm sm:text-[15px] font-medium text-gray-500">Lượt vi phạm thi</span>
+            <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center shrink-0">
+              <Icon name="alert" size="20" />
+            </div>
+          </div>
+          <div class="text-2xl sm:text-3xl font-bold text-black/85">{{ stats.totalViolations }}</div>
+          <div class="text-xs text-gray-500">
+            <span class="font-semibold text-red-600">{{ stats.lockedUsers }}</span> tài khoản đang bị khóa
+          </div>
+        </div>
+
+        <!-- Card 4: Đề thi & Bài nộp -->
+        <div
+          class="bg-white rounded-2xl shadow-sm p-4 sm:p-5 lg:p-6 flex flex-col gap-2.5 sm:gap-3 border border-gray-100"
+        >
+          <div class="flex items-center justify-between">
+            <span class="text-sm sm:text-[15px] font-medium text-gray-500">Đề thi & Bài nộp</span>
+            <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0">
+              <Icon name="document" size="20" />
+            </div>
+          </div>
+          <div class="text-2xl sm:text-3xl font-bold text-black/85">{{ stats.totalExams }}</div>
+          <div class="text-xs text-gray-500">
+            <span class="font-semibold text-sky-600">{{ stats.totalSubmissions }}</span> bài thi đã hoàn thành
+          </div>
+        </div>
+      </div>
+
+      <!-- Charts -->
+      <div class="w-full grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
+        <div
+          class="lg:col-span-7 bg-white rounded-2xl shadow-sm p-4 sm:p-5 border border-gray-100 overflow-hidden"
+        >
           <apexchart
-            ref="chart2Ref"
+            type="area"
+            height="340"
+            :options="chartOptions1"
+            :series="series1"
+          ></apexchart>
+        </div>
+
+        <div
+          class="lg:col-span-5 bg-white rounded-2xl shadow-sm p-4 sm:p-5 border border-gray-100 flex flex-col justify-center items-center overflow-hidden"
+        >
+          <div v-if="series2.length === 0" class="py-16 text-sm text-gray-400 text-center">
+            Chưa có câu hỏi nào trong ngân hàng để thống kê theo môn.
+          </div>
+          <apexchart
+            v-else
             type="donut"
-            :height="chart2Height"
-            width="100%"
+            height="320"
+            class="w-full max-w-[400px]"
             :options="chartOptions2"
             :series="series2"
           ></apexchart>
         </div>
       </div>
-    </div>
+    </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, nextTick } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import Icon from '@/components/custom/Icon.vue'
-import VueApexCharts from 'vue3-apexcharts'
-import type { ApexOptions } from 'apexcharts'
+import { getAdminDashboardApi, type AdminDashboardDto } from '@/api/admin.api'
+import { useAuthStore } from '@/stores/authStore'
 
-const apexchart = VueApexCharts
+const authStore = useAuthStore()
+const show2FAWarning = computed(
+  () => authStore.user?.role === 'admin' && authStore.user?.two_factor_enabled === false,
+)
+const showPasswordExpiredWarning = computed(
+  () => authStore.user?.role === 'admin' && Boolean(authStore.user?.passwordExpiredWarning),
+)
+const daysSincePasswordChange = computed(
+  () => authStore.user?.daysSincePasswordChange ?? 90,
+)
 
-const chart1Ref = ref<any>(null)
-const chart2Ref = ref<any>(null)
-
-const chart1Height = ref(380)
-const chart2Height = ref(320)
-
-const updateChartHeights = () => {
-  if (window.innerWidth < 640) {
-    chart1Height.value = 290
-    chart2Height.value = 290
-  } else if (window.innerWidth < 1024) {
-    chart1Height.value = 340
-    chart2Height.value = 320
-  } else {
-    chart1Height.value = 400
-    chart2Height.value = 340
-  }
-}
-
-onMounted(async () => {
-  updateChartHeights()
-  window.addEventListener('resize', handleResize)
-  await nextTick()
-  window.dispatchEvent(new Event('resize'))
-})
-
-onUnmounted(() => {
-  window.removeEventListener('resize', handleResize)
-})
-
-const handleResize = () => {
-  updateChartHeights()
-}
-
-// 1. DỮ LIỆU: Số lượng câu hỏi của từng môn
-const series2 = ref([342, 198, 275, 164, 141, 88])
-
-// 2. CẤU HÌNH BIỂU ĐỒ DONUT
-const chartOptions2 = ref<ApexOptions>({
-  title: {
-    text: 'Câu hỏi theo môn',
-    align: 'left',
-    margin: 15,
-    style: {
-      fontSize: '16px',
-      fontWeight: 'bold',
-      color: '#1e293b',
-    },
+const isLoading = ref(true)
+const dashboardData = ref<AdminDashboardDto>({
+  stats: {
+    totalUsers: 0,
+    teacherCount: 0,
+    studentCount: 0,
+    lockedUsers: 0,
+    growthPercent: 0,
+    sessionsToday: 0,
+    runningSessions: 0,
+    totalViolations: 0,
+    totalExams: 0,
+    totalSubmissions: 0,
   },
-  chart: {
-    type: 'donut',
-    fontFamily: 'inherit',
+  growthChart: {
+    categories: [],
+    teachers: [],
+    students: [],
   },
-  labels: ['Toán', 'Văn', 'Anh', 'Lý', 'Hóa', 'Sinh'],
-  colors: ['#5B67F6', '#34D399', '#F59E0B', '#F43F5E', '#A78BFA', '#38BDF8'],
-  dataLabels: {
-    enabled: false,
-  },
-  plotOptions: {
-    pie: {
-      donut: {
-        size: '58%',
-      },
-    },
-  },
-  stroke: {
-    show: true,
-    width: 2,
-    colors: ['#fff'],
-  },
-  legend: {
-    position: 'bottom',
-    horizontalAlign: 'center',
-    labels: {
-      colors: '#64748b',
-    },
-    markers: {
-      shape: 'circle',
-      size: 5,
-      offsetX: -4,
-    },
-    itemMargin: {
-      horizontal: 12,
-      vertical: 6,
-    },
-    formatter: function (seriesName: string, opts: any) {
-      const value = opts.w.globals.series[opts.seriesIndex]
-      return seriesName + ' <span style="color: #94a3b8; font-weight: 600; margin-left: 4px;">' + value + '</span>'
-    },
-  },
-  tooltip: {
-    theme: 'dark',
-    y: {
-      formatter: function (val: number) {
-        return val + ' câu'
-      },
-    },
+  questionsBySubject: {
+    labels: [],
+    series: [],
   },
 })
 
-const series1 = ref([
+const stats = computed(() => dashboardData.value.stats)
+
+const series1 = computed(() => [
   {
-    name: 'Số lượng giáo viên',
-    type: 'area',
-    data: [12, 15, 13, 11, 18, 19, 20, 16, 21],
+    name: 'Giáo viên mới',
+    data: dashboardData.value.growthChart.teachers,
   },
   {
-    name: 'Số lượng học sinh',
-    type: 'area',
-    data: [40, 45, 42, 44, 40, 47, 42, 49, 46],
+    name: 'Học sinh mới',
+    data: dashboardData.value.growthChart.students,
   },
 ])
 
-const chartOptions1 = ref<ApexOptions>({
-  title: {
-    text: 'Tăng trưởng hệ thống',
-    align: 'left',
-    margin: 15,
-    style: {
-      fontSize: '16px',
-      fontWeight: 'bold',
-      color: '#1e293b',
-    },
-  },
+const chartOptions1 = computed(() => ({
   chart: {
+    type: 'area',
+    height: 340,
+    fontFamily: 'Inter, sans-serif',
     toolbar: { show: false },
-    fontFamily: 'inherit',
+    zoom: { enabled: false },
   },
-  colors: ['#4C6BFA', '#00E396'],
+  title: {
+    text: 'Tăng trưởng người dùng (6 tháng gần nhất)',
+    align: 'left',
+    style: { fontSize: '16px', fontWeight: '700', color: '#1E293B' },
+  },
+  colors: ['#2563EB', '#10B981'],
+  stroke: { curve: 'smooth', width: 2.5 },
   fill: {
     type: 'gradient',
-    gradient: {
-      shadeIntensity: 1,
-      opacityFrom: 0.45,
-      opacityTo: 0.05,
-      stops: [20, 100],
-    },
+    gradient: { shadeIntensity: 1, opacityFrom: 0.35, opacityTo: 0.05 },
   },
-  stroke: {
-    width: [2.5, 2.5],
-    curve: 'smooth',
-  },
-  dataLabels: {
-    enabled: false,
-  },
-  markers: {
-    size: [0, 0],
-  },
+  dataLabels: { enabled: false },
   xaxis: {
-    categories: [
-      'Thg 1',
-      'Thg 2',
-      'Thg 3',
-      'Thg 4',
-      'Thg 5',
-      'Thg 6',
-      'Thg 7',
-      'Thg 8',
-      'Thg 9',
-    ],
+    categories: dashboardData.value.growthChart.categories,
+    labels: { style: { colors: '#64748B', fontSize: '12px' } },
+  },
+  yaxis: {
+    min: 0,
+    forceNiceScale: true,
     labels: {
-      style: {
-        fontSize: '11px',
-        colors: '#94a3b8',
+      formatter: (val: number) => Math.round(val).toString(),
+      style: { colors: '#64748B' },
+    },
+  },
+  legend: { position: 'top', horizontalAlign: 'right' },
+  grid: { borderColor: '#F1F5F9', strokeDashArray: 4 },
+}))
+
+const series2 = computed(() => dashboardData.value.questionsBySubject.series)
+
+const chartOptions2 = computed(() => ({
+  chart: { type: 'donut', fontFamily: 'Inter, sans-serif' },
+  title: {
+    text: 'Câu hỏi theo môn học',
+    align: 'center',
+    style: { fontSize: '16px', fontWeight: '700', color: '#1E293B' },
+  },
+  labels: dashboardData.value.questionsBySubject.labels,
+  colors: ['#2563EB', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#06B6D4'],
+  legend: { position: 'bottom' },
+  plotOptions: {
+    pie: {
+      donut: {
+        size: '65%',
+        labels: {
+          show: true,
+          total: {
+            show: true,
+            label: 'Tổng câu hỏi',
+            fontSize: '13px',
+            color: '#64748B',
+          },
+        },
       },
     },
-    axisBorder: { show: false },
-    axisTicks: { show: false },
   },
-  yaxis: [
-    {
-      title: {
-        text: 'Giáo viên',
-        style: { color: '#4C6BFA', fontSize: '12px', fontWeight: 'bold' },
-      },
-      min: 0,
-      max: 60,
-      labels: {
-        style: { fontSize: '11px', colors: '#94a3b8' },
-      },
-    },
-    {
-      opposite: true,
-      title: {
-        text: 'Học sinh',
-        style: { color: '#00E396', fontSize: '12px', fontWeight: 'bold' },
-      },
-      min: 0,
-      max: 60,
-      labels: {
-        style: { fontSize: '11px', colors: '#94a3b8' },
-      },
-    },
-  ],
-  legend: {
-    position: 'bottom',
-    markers: { shape: 'circle' },
-    labels: { colors: '#64748b' },
-  },
-  tooltip: {
-    shared: true,
-    intersect: false,
-  },
+}))
+
+onMounted(async () => {
+  isLoading.value = true
+  try {
+    dashboardData.value = await getAdminDashboardApi()
+  } finally {
+    isLoading.value = false
+  }
 })
 </script>

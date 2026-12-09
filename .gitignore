@@ -47,6 +47,7 @@ __screenshots__/
 
 # Database & Uploads
 uploads/
+*.traineddata
 *.sqlite
 *.sqlite3
 *.db

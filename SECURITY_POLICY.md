@@ -1,0 +1,113 @@
+# Chính Sách Bảo Mật Thông Tin & Quy Trình Ứng Phó Sự Cố — OnlineQuizz
+
+- **Hệ thống áp dụng:** Nền tảng Thi Trực Tuyến **OnlineQuizz** (`https://nguyenthithuynham.id.vn`)
+- **Phạm vi áp dụng:** Toàn bộ Quản trị viên (`admin`), Giáo viên (`teacher`), Học sinh (`student`), hạ tầng máy chủ Backend/Frontend, cơ sở dữ liệu PostgreSQL và quy trình CI/CD.
+- **Mục tiêu cốt lõi (CIA Triad):** Đảm bảo tính **Bảo mật (Confidentiality)**, **Toàn vẹn (Integrity)** và **Sẵn sàng (Availability)** cho dữ liệu tài khoản, ngân hàng câu hỏi, đề thi, bài làm và nhật ký giám sát.
+
+---
+
+## 1. Chính sách Mật khẩu & Bảo vệ Tài khoản
+
+| Tiêu chí | Học sinh (`student`) | Giáo viên (`teacher`) | Quản trị viên (`admin`) |
+| --- | --- | --- | --- |
+| **Độ dài tối thiểu** | ≥ 8 ký tự | ≥ 8 ký tự | **≥ 12 ký tự** |
+| **Độ phức tạp bắt buộc** | Chữ cái + Chữ số | Chữ cái + Chữ số | **Chữ hoa + Chữ thường + Chữ số + Ký tự đặc biệt** |
+| **Chống tái sử dụng mật khẩu** | Không trùng mật khẩu hiện tại và **5 mật khẩu gần nhất** (`password_histories`) | Không trùng mật khẩu hiện tại và **5 mật khẩu gần nhất** (`password_histories`) | **Bắt buộc** không trùng mật khẩu hiện tại và **5 mật khẩu gần nhất** (`password_histories`); nghiêm cấm dùng lại mật khẩu từ dịch vụ bên ngoài |
+| **Chu kỳ đổi mật khẩu** | Khuyến nghị 180 ngày | Khuyến nghị 180 ngày | **Định kỳ tối đa 90 ngày/lần** (hệ thống theo dõi `password_changed_at` và hiển thị cảnh báo quá hạn trên trang quản trị) |
+| **Xác thực đa nhân tố (MFA/2FA)** | Không bắt buộc | Tùy chọn bật TOTP (Google Authenticator), áp dụng cho cả đăng nhập thường và Google OAuth | **Bắt buộc kích hoạt TOTP 2FA** (cảnh báo nổi bật khi chưa bật; có thể khóa cứng truy cập bằng `REQUIRE_ADMIN_2FA=true` trên Production) |
+| **Cổng đăng nhập** | `/auth/login` | `/auth/login` | Cổng riêng `/auth/system-admin/login` |
+| **Thu hồi phiên sau đổi mật khẩu** | Tự động xóa `refresh_token` | Tự động xóa `refresh_token` | Tự động xóa `refresh_token` |
+
+- **Lưu trữ mật khẩu:** Băm 1 chiều bằng `bcrypt` (cost factor 10), tuyệt đối không lưu hoặc ghi log mật khẩu ở dạng rõ.
+- **Quản lý Secret Production:** `JWT_SECRET` và `JWT_REFRESH_SECRET` bắt buộc ≥ 32 ký tự ngẫu nhiên; máy chủ tự dừng khởi động (fail-fast) nếu thiếu hoặc yếu ở `NODE_ENV=production`.
+
+---
+
+## 2. Nguyên tắc Tối thiểu Quyền (Least Privilege) & Ma trận Phân quyền RBAC
+
+Hệ thống áp dụng kiểm soát truy cập theo vai trò (`verifyToken` + `requireRole`) kết hợp kiểm tra quyền sở hữu tài nguyên (Ownership Check) ở tầng Service để chống lỗ hổng IDOR/leo thang đặc quyền.
+
+| Tài nguyên / Chức năng | Học sinh (`student`) | Giáo viên (`teacher`) | Quản trị viên (`admin`) |
+| --- | :---: | :---: | :---: |
+| **Thông tin cá nhân, đổi mật khẩu, ảnh đại diện/ảnh bìa** | Chỉ tài khoản của mình | Chỉ tài khoản của mình | Chỉ tài khoản của mình |
+| **Thiết lập / Bật / Tắt 2FA (TOTP)** | Không | Tự quản lý cho mình | Tự quản lý (khóa tắt nếu `REQUIRE_ADMIN_2FA=true`) |
+| **Lớp học (`classes`)** | Xem lớp đã tham gia, nhập mã lớp | Tạo/sửa/xóa lớp & quản lý học sinh thuộc lớp mình | Chỉ xem thống kê tổng quan |
+| **Ngân hàng câu hỏi (`categories`, `chapters`, `questions`)** | **Cấm truy cập** | CRUD dữ liệu của mình; xem/sao chép câu hỏi đã bật `is_shared` | Gỡ trạng thái `is_shared` khi xử lý báo cáo vi phạm |
+| **Đề thi & Parse file AI/DOCX/PDF/OCR (`exams`)** | **Cấm truy cập** | CRUD đề thi & parse file thuộc quyền sở hữu của mình | Chỉ xem thống kê tổng quan |
+| **Ca thi & Giám sát toàn vẹn (`exam_sessions`, `exam_integrity_logs`)** | Xem ca thi của lớp mình; làm bài, lưu đáp án, nộp bài (chặn nếu bị đình chỉ) | Tạo/sửa/xóa ca thi của mình; theo dõi timeline, đình chỉ, cho thi lại | Chỉ xem thống kê tổng quan |
+| **Kết quả & Đáp án đúng (`is_correct`)** | Xem điểm bài mình; **chỉ thấy `is_correct` khi ca thi bật `show_answers`** | Xem điểm & đáp án các ca thi của mình | Chỉ xem thống kê tổng hợp |
+| **Báo cáo lỗi (`reports`)** | Gửi báo cáo câu hỏi thuộc ca thi mình tham gia (ẩn `is_correct` nếu tắt đáp án) / báo lỗi hệ thống | Xem/xử lý báo cáo gửi tới mình & tự động chấm lại điểm | Xem & xử lý toàn bộ báo cáo hệ thống (có ghi `audit_logs`) |
+| **Quản trị người dùng (xem, khóa/mở, reset mật khẩu)** | **Cấm truy cập** | **Cấm truy cập** | Toàn quyền (trừ tự khóa tài khoản của chính mình) |
+| **Nhật ký bảo mật & Giám sát (`audit_logs`)** | **Cấm truy cập** | **Cấm truy cập** | Toàn quyền xem, lọc và theo dõi cảnh báo IP bất thường |
+
+---
+
+## 3. Các Biện pháp Bảo mật Kỹ thuật đang Triển khai
+
+1. **HTTPS & Mã hóa Truyền tải:** Triển khai SSL/TLS hợp lệ qua Cloudflare/Render, tự động chuyển hướng HTTP → HTTPS, bật **HSTS** (`maxAge: 31536000; includeSubDomains; preload`) và Security Headers qua `helmet`.
+2. **Bảo vệ Phiên (Session & Token):** Access Token thời hạn ngắn (`15m`), Refresh Token lưu trong Cookie `HttpOnly`, `Secure`, `SameSite=None` (production), tự thu hồi khi đăng xuất hoặc đổi/đặt lại mật khẩu.
+3. **Phòng chống OWASP Top 10 & DoS:**
+   - *SQL Injection:* Truy vấn tham số hóa 100% qua Prisma ORM + lớp lọc WAF ứng dụng (`wafGuard`).
+   - *XSS & Clickjacking:* Vue auto-escape + HTTP Security Headers (`helmet`) + WAF.
+   - *Brute-force & DDoS:* Giới hạn tần suất đa tầng (`globalApiLimiter` 240 req/phút, `authBruteForceLimiter` 15 lần sai/15 phút, `registerLimiter` 15 lượt/giờ) kết hợp nhận diện đúng IP thật sau Cloudflare Proxy (`TRUST_PROXY_HOPS`) và Cloudflare WAF/CDN.
+   - *Chống DoS bộ nhớ & Giả mạo tệp upload:* Giới hạn `express.json` toàn cục `1mb` (chỉ nới riêng cho route upload), kiểm tra **magic bytes** thật (JPEG/PNG/WebP/GIF/PDF/DOCX và UTF-8 không null-byte cho TXT), giới hạn ảnh đại diện/bìa ≤ 500KB lưu bền vững trong CSDL.
+4. **Giám sát Liên tục:**
+   - Endpoint kiểm tra sức khỏe `GET /api/health` kết nối UptimeRobot/Cloudflare Health Check.
+   - HTTP Access Log chuẩn hóa 1 dòng JSON ra `stdout` (ẩn hoàn toàn `password`, `token`, `authorization`, `cookie`, `base64Data`).
+   - Bảng `audit_logs` ghi lại toàn bộ sự kiện đăng nhập, 2FA, WAF chặn, vượt Rate Limit, khóa tài khoản, xử lý báo cáo và cảnh báo IP bất thường trong 24h.
+
+---
+
+## 4. Kế hoạch Sao lưu & Phục hồi Dữ liệu (Backup & Recovery)
+
+- **Chiến lược lưu trữ đa nơi (3-2-1 rút gọn cho đồ án):**
+  1. **Sao lưu tại nền tảng CSDL:** Automated Backup / Point-in-time Recovery của nhà cung cấp Cloud PostgreSQL (Neon/Supabase/Render Postgres).
+  2. **Sao lưu tự động định kỳ ngoài máy chủ DB:** GitHub Actions workflow `.github/workflows/db-backup.yml` chạy tự động hằng ngày lúc `02:00 UTC` (09:00 GMT+7) và hỗ trợ kích hoạt thủ công (`workflow_dispatch`). Dữ liệu `pg_dump` được nén `gzip -9`, **mã hóa AES-256-CBC (`openssl enc -pbkdf2 -salt`)** bằng khóa bí mật `BACKUP_ENCRYPTION_KEY`, sau đó lưu trên GitHub Artifacts trong 14 ngày.
+  3. **Sao lưu cục bộ / ngoại tuyến:** Quản trị viên chạy `Backend/scripts/backup-db.sh` định kỳ hằng tuần/tháng và tải bản mã hóa lưu ngoại tuyến (ổ cứng ngoài) nhằm phòng ngừa ransomware.
+- **Kiểm thử khôi phục định kỳ:** Hằng tháng tải bản sao lưu `.sql.gz.enc`, giải mã bằng OpenSSL và chạy `Backend/scripts/restore-db.sh` lên môi trường DB thử nghiệm để xác nhận dữ liệu toàn vẹn, khởi động lại hệ thống và đối chiếu số bản ghi.
+
+---
+
+## 5. Quy trình Ứng phó Sự cố Bảo mật (6 Bước Chuẩn)
+
+Khi phát hiện dấu hiệu tấn công (tăng đột biến log `waf_blocked`/`rate_limit_exceeded`, đăng nhập quản trị trái phép, lộ dữ liệu, gián đoạn dịch vụ hoặc nhận báo cáo từ người dùng), đội vận hành thực hiện nghiêm túc 6 bước sau:
+
+1. **Bước 1 — Phát hiện (Detection):**
+   - Theo dõi cảnh báo từ UptimeRobot (`/api/health`), Cloudflare Security Events, trang `/admin/audit-logs` (cảnh báo IP ≥ 3 hành vi bất thường/24h), HTTP JSON Logs và hộp thư **Báo cáo hệ thống**.
+   - Xác nhận sự cố là thật (loại trừ cảnh báo giả) và ghi nhận mốc thời gian phát hiện.
+2. **Bước 2 — Đánh giá tác động (Assessment & Triage):**
+   - Phân loại mức độ nghiêm trọng (**Thấp / Trung bình / Cao / Nghiêm trọng**).
+   - Xác định phạm vi ảnh hưởng: tài khoản nào bị xâm nhập (Admin/GV/HS), bảng dữ liệu nào có nguy cơ lộ/sửa đổi, dịch vụ nào đang gián đoạn.
+3. **Bước 3 — Cách ly hệ thống (Containment):**
+   - *Cách ly nhanh:* Khóa ngay tài khoản nghi bị chiếm quyền tại `/admin/users` (tự động thu hồi phiên), chặn dải IP tấn công hoặc bật chế độ *Under Attack Mode* trên Cloudflare.
+   - *Nếu nghi lộ secret/token:* Xoay vòng ngay `JWT_SECRET`, `JWT_REFRESH_SECRET`, `DATABASE_URL` và ép toàn bộ người dùng đăng nhập lại.
+   - *Trường hợp nghiêm trọng:* Tạm ngắt route hoặc đưa hệ thống vào chế độ bảo trì để ngăn thiệt hại lan rộng.
+4. **Bước 4 — Thu thập bằng chứng (Evidence Collection):**
+   - Trích xuất và sao lưu nguyên trạng bản ghi `audit_logs`, HTTP JSON Access Logs trên Render, Cloudflare Firewall Logs, và snapshot CSDL tại thời điểm xảy ra sự cố (bảo toàn mốc thời gian & địa chỉ IP phục vụ điều tra nguyên nhân gốc).
+5. **Bước 5 — Khôi phục dữ liệu & Dịch vụ (Eradication & Recovery):**
+   - Vá triệt để lỗ hổng nguồn gốc (cập nhật mã nguồn, nâng cấp thư viện theo `npm audit`/Dependabot, bổ sung rule WAF).
+   - Nếu dữ liệu bị phá hoại/mã hóa: giải mã bản backup sạch gần nhất và khôi phục bằng `Backend/scripts/restore-db.sh`.
+   - Kiểm tra `/api/health`, chạy smoke test các luồng trọng yếu trước khi mở lại dịch vụ công khai và giám sát chặt trong 48–72 giờ tiếp theo.
+6. **Bước 6 — Báo cáo & Rút kinh nghiệm (Post-Incident Review):**
+   - Lập biên bản sự cố trong vòng 48 giờ sau khi khôi phục: diễn biến theo mốc thời gian, nguyên nhân gốc rễ, thiệt hại thực tế, các biện pháp đã xử lý.
+   - Cập nhật quy tắc WAF, bổ sung kiểm thử tự động và điều chỉnh `SECURITY_POLICY.md` để ngăn ngừa tái diễn.
+
+---
+
+## 6. Kế hoạch Đào tạo Nhận thức & Kiểm toán Bảo mật Định kỳ (Audit Plan)
+
+### 6.1. Nâng cao nhận thức người dùng & Quản trị viên
+- **Quản trị viên & Giáo viên (định kỳ 6 tháng/lần và khi tiếp nhận tài khoản mới):**
+  - Hướng dẫn đặt mật khẩu mạnh duy nhất, kích hoạt và sao lưu mã khôi phục Google Authenticator (2FA), không chia sẻ tài khoản quản trị/giáo viên.
+  - Nhận diện email lừa đảo (Phishing), kiểm tra đúng tên miền chính thức `https://nguyenthithuynham.id.vn` trước khi đăng nhập, cẩn trọng khi tải file đề thi từ nguồn bên ngoài.
+  - Tập huấn quy trình gửi báo cáo sự cố ngay lập tức khi thấy đăng nhập lạ hoặc gian lận bất thường.
+- **Học sinh:** Hiển thị thông điệp nhắc nhở bảo vệ tài khoản, yêu cầu mật khẩu có độ phức tạp cơ bản và quy chế toàn vẹn bài thi trước mỗi ca thi.
+
+### 6.2. Lịch trình Kiểm toán & Rà soát Bảo mật Định kỳ
+
+| Chu kỳ | Hạng mục kiểm tra | Công cụ / Quy trình thực hiện |
+| --- | --- | --- |
+| **Hằng tuần** | Rà soát lỗ hổng thư viện phụ thuộc & cảnh báo bất thường | GitHub Dependabot (`.github/dependabot.yml`), `npm audit`, kiểm tra mục IP cảnh báo trên `/admin/audit-logs` |
+| **Hằng tháng** | Kiểm thử khôi phục bản sao lưu & rà soát tài khoản | Giải mã bản `.sql.gz.enc` mới nhất từ GitHub Artifacts và chạy thử `restore-db.sh` lên DB test; kiểm tra trạng thái 2FA của tài khoản Admin |
+| **Hằng quý (90 ngày)** | Đổi mật khẩu quản trị, rà soát phân quyền & quét bảo mật chủ động | Đổi mật khẩu tất cả tài khoản `admin`; rà soát danh sách quyền (thu hồi quyền tài khoản không còn hoạt động); kiểm tra cấu hình HTTPS/Headers bằng **SSL Labs** & **SecurityHeaders.com**; quét lỗ hổng web tự động bằng **OWASP ZAP** |
+| **Hằng năm** | Diễn tập ứng phó sự cố & cập nhật Chính sách Bảo mật | Diễn tập giả lập 1 kịch bản sự cố (mất DB hoặc nghi lộ token); rà soát toàn bộ kiến trúc và cập nhật phiên bản mới cho `SECURITY_POLICY.md` |

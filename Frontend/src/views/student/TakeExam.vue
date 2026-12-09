@@ -1,584 +1,825 @@
 <template>
-  <div class="w-full h-screen h-100dvh flex flex-col overflow-hidden">
-    <!--Header-->
-    <div
-      class="px-4 py-3 sm:px-6 sm:py-4 lg:px-8 lg:py-6 bg-white shadow-lg! relative z-10 flex items-center justify-between gap-3 sm:gap-4 shrink-0"
-    >
-      <div class="min-w-0">
-        <!-- Breadcrumb -->
-        <div class="flex items-center gap-2 text-xs text-gray-500 font-medium mb-1">
-          <router-link to="/student/my-sessions" class="hover:text-primary transition-colors">
-            Ca thi của tôi
-          </router-link>
-          <span>/</span>
-          <span class="text-gray-800 font-semibold truncate">Làm bài thi</span>
-        </div>
-        <div class="text-xl uppercase font-semibold text-black/80 truncate">{{ examTitle }}</div>
-        <div class="text-sm truncate text-gray-500">Lớp D18CNPM1 • Nguyễn Văn A</div>
-      </div>
-      <div class="flex items-center gap-2 sm:gap-4 shrink-0">
-        <div class="flex items-center gap-1.5 sm:gap-2">
-          <Icon name="clock" size="18" class="shrink-0" />
-          <div id="clock"></div>
-        </div>
-        <Popup
-          v-model="isOpenPopup"
-          title="Báo cáo đề thi"
-          desc="Đề thi: Kiểm tra giữa kỳ 1"
-          width="600px"
-          icon="calendar-alt"
-          labelInput="Tên ca thi (bắt buộc)"
-          placeholder="Ví dụ: Lập trình Web nâng cao - D18CNPM1"
-          btnAcceptText="Gửi báo cáo"
-          @accept="handlePreviewExam"
-        >
-          <template #custom-body>
-            <div class="w-full h-fit overflow-y-auto custom-scrollbar px-4 py-3 sm:px-6 sm:py-4">
-              <div class="text-sm">
-                Báo cáo của bạn sẽ được chuyển đến bộ phận kiểm duyệt phù hợp để xử lý nhanh chóng
-                và minh bạch.
-              </div>
-              <div>
-                <div class="font-semibold uppercase mt-4">
-                  Lý do báo cáo vi phạm<span class="text-red-500">*</span>
-                </div>
-                <div class="flex flex-col gap-2.5 sm:gap-3 mt-3">
-                  <div class="border border-gray-300 rounded-lg px-3 py-2">
-                    <div class="flex items-center gap-2">
-                      <input type="radio" name="violationReason" value="1" />
-                      <span class="font-semibold text-black/80"
-                        >Nội dung phản cảm, thù địch hoặc không phù hợp</span
-                      >
-                    </div>
-                    <div class="mt-1 text-sm ml-5 text-gray-400 font-normal">
-                      Xúc phạm, từ ngữ bạo lực, phi văn hóa hoặc công kích cá nhân
-                    </div>
-                  </div>
-                  <div class="border border-gray-300 rounded-lg px-3 py-2">
-                    <div class="flex items-center gap-2">
-                      <input type="radio" name="violationReason" value="1" />
-                      <span class="font-semibold text-black/80"
-                        >Spam, quảng cáo rác hoặc lừa đảo</span
-                      >
-                    </div>
-                    <div class="mt-1 text-sm ml-5 text-gray-400 font-normal">
-                      Chèn liên kết tiếp thị, bán tài liệu ngoài luồng hoặc link lạ
-                    </div>
-                  </div>
-                  <div class="border border-gray-300 rounded-lg px-3 py-2">
-                    <div class="flex items-center gap-2">
-                      <input type="radio" name="violationReason" value="1" />
-                      <span class="font-semibold text-black/80">Vi phạm bản quyền</span>
-                    </div>
-                    <div class="mt-1 text-sm ml-5 text-gray-400 font-normal">
-                      Sao chép trái phép câu hỏi đề thi độc quyền chưa được cấp phép
-                    </div>
-                  </div>
-                </div>
-                <div class="mt-4">
-                  <div class="text-sm font-semibold">Chi tiết bổ sung ( Tùy chọn )</div>
-                  <textarea
-                    class="mt-2 px-3 py-2 w-full h-20 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all duration-200"
-                    placeholder="Vui lòng mô tả rõ hơn về vi phạm (nếu có)"
-                  ></textarea>
-                </div>
-              </div>
-            </div>
-          </template>
-        </Popup>
-        <div
-          @click="isOpenPopup = true"
-          class="flex items-center gap-1.5 sm:gap-2 text-gray-500 hover:text-red-700 transition-colors cursor-pointer"
-        >
-          <Icon name="flag-alt-3" size="14" class="shrink-0"></Icon>
-          <span class="text-xs font-medium">Báo cáo đề</span>
-        </div>
-      </div>
-      <!-- <div class="flex items-center gap-4">
-        
-        <Button>
-          <Icon name="send" size="18" class="shrink-0" />
-          Nộp bài
-        </Button>
-      </div> -->
-    </div>
+  <div class="w-full min-h-screen bg-[#f5f6fb] flex flex-col">
+    <Teleport to="body">
+      <ToastMessage
+        v-model="toastState.isOpen"
+        :type="toastState.type"
+        :label="toastState.label"
+        :content="toastState.content"
+        class="!fixed !top-5 !right-5 !z-[70]"
+      />
+    </Teleport>
 
-    <!--Body-->
-    <div
-      class="grid grid-cols-1 lg:grid-cols-[3fr_1.2fr] xl:grid-cols-[4fr_1fr] w-full flex-1 min-h-0 overflow-hidden"
-    >
-      <!--Left-->
-      <div
-        class="w-full h-full flex flex-col overflow-y-auto pt-6 sm:pt-8 lg:pt-10 pb-24 lg:pb-10 gap-6 sm:gap-8 lg:gap-10"
-      >
-        <div
-          :id="'exam-question-' + item.id"
-          class="flex flex-col w-full items-center justify-start scroll-mt-6"
-          v-for="(item, index) in questionList"
-          :key="item.id"
-        >
-          <!--Content-->
+    <!-- Header -->
+    <div class="sticky top-0 z-30 bg-white border-b border-gray-200 px-4 sm:px-8 py-3.5 shadow-xs">
+      <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+        <div class="min-w-0">
+          <h1 class="text-lg sm:text-xl font-bold text-gray-900 truncate">
+            {{ examData?.examTitle || 'Đang tải bài thi...' }}
+          </h1>
+          <p v-if="examData" class="text-xs sm:text-sm text-gray-500 truncate">
+            {{ examData.className }} • {{ examData.studentName }}
+          </p>
+        </div>
+
+        <div class="flex items-center gap-2 sm:gap-3 flex-wrap">
+          <!-- Auto-save / Network status badge -->
           <div
-            class="w-full px-4 sm:px-6 md:w-[85%] lg:w-[80%] xl:w-[70%] 2xl:w-[60%] mx-auto py-2 sm:py-3"
+            v-if="examData"
+            :class="{
+              'bg-emerald-50 text-emerald-700 border-emerald-200': autoSaveStatus === 'saved',
+              'bg-blue-50 text-blue-700 border-blue-200': autoSaveStatus === 'saving',
+              'bg-amber-50 text-amber-700 border-amber-300': autoSaveStatus === 'offline',
+            }"
+            class="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors"
+            :title="autoSaveDetail"
           >
-            <div class="flex items-center justify-between gap-2">
-              <div
-                class="w-fit px-3 py-1 text-[13px] font-semibold text-white bg-secondary rounded-full shrink-0"
-              >
-                Câu {{ index + 1 }} / {{ questionList.length }}
-              </div>
-              <button
-                @click="item.isFlag = !item.isFlag"
-                :class="
-                  item.isFlag === false
-                    ? 'border-secondary/80 text-secondary'
-                    : 'border-amber-600 text-amber-700 bg-amber-100'
-                "
-                class="flex items-center gap-1.5 sm:gap-2 py-1 px-3 sm:px-4 rounded-full w-fit border hover:-translate-y-[1px] transition-all text-[13px] cursor-pointer font-medium shrink-0"
-              >
-                <Icon name="flag" size="18"></Icon>
-                {{ item.isFlag === false ? 'Đánh dấu' : 'Bỏ đánh dấu' }}
-              </button>
-            </div>
-            <!--Question Content-->
-            <div class="text-base font-semibold mt-3 sm:mt-4">{{ item.content }}</div>
-          </div>
-          <!--Answer List-->
-          <div class="w-full px-4 sm:px-6 md:w-[85%] lg:w-[80%] xl:w-[70%] 2xl:w-[60%] mx-auto">
-            <div
-              @click="handleSelectAnswer(item.id, subItem.id)"
-              v-for="(subItem, i) in item.listAnswer"
-              :key="subItem.id"
-              class="mt-3 sm:mt-4 border-[1px_1px_1px_3px] rounded-lg px-3 sm:px-4 py-2.5 sm:py-3 cursor-pointer hover:bg-[#f4faff] transition-colors flex items-center gap-2 sm:gap-3"
-              :class="
-                userAnswer[item.id] == subItem.id
-                  ? 'border-secondary/80 bg-[#f4faff]'
-                  : ' border-secondary/20'
-              "
-            >
-              <div
-                class="flex items-center justify-center font-semibold w-[30px] h-[30px] rounded-lg shrink-0"
-                :class="
-                  userAnswer[item.id] == subItem.id
-                    ? 'bg-button-primary text-white'
-                    : 'bg-secondary/10'
-                "
-              >
-                {{ labelArray[i] }}
-              </div>
-              <span class="flex-1">{{ subItem.content }}</span>
-            </div>
-          </div>
-          <!--action-->
-          <div
-            class="hidden w-full px-4 sm:px-6 md:w-[85%] lg:w-[80%] xl:w-[70%] 2xl:w-[60%] mx-auto flex items-center justify-between mt-6 sm:mt-8 lg:mt-10"
-          >
-            <Button
-              :variant="questionList.length > 0 ? 'secondary' : 'disabled'"
-              icon="chevron-left"
-              class="rounded-full"
-              >Câu trước</Button
-            >
-            <div></div>
-            <Button icon="chevron-right" class="rounded-full">Câu tiếp</Button>
-          </div>
-        </div>
-      </div>
-      <!--Right-->
-
-      <div
-        class="hidden lg:flex bg-white w-full h-full flex-col border-l border-secondary/20 lg:overflow-y-auto"
-      >
-        <!--status-->
-        <div class="hidden lg:block p-4 sm:p-5 lg:p-6">
-          <div class="font-semibold uppercase text-sm">Tiến độ làm bài</div>
-          <div class="mt-3 sm:mt-4 grid grid-cols-3 gap-2 sm:gap-3">
-            <div
-              class="flex flex-col items-center gap-1.5 sm:gap-2 bg-green-100 py-3 sm:py-4 px-1 sm:px-2 rounded-lg"
-            >
-              <h1 class="text-green-700 text-4xl font-bold">{{ countAnswered }}</h1>
-              <span class="text-sm font-normal text-green-700">Đã làm</span>
-            </div>
-            <div
-              class="flex flex-col items-center gap-1.5 sm:gap-2 bg-amber-100 py-3 sm:py-4 px-1 sm:px-2 rounded-lg"
-            >
-              <h1 class="text-amber-600 text-4xl font-bold">{{ countFlagged }}</h1>
-              <span class="text-sm font-normal text-amber-700">Đánh dấu</span>
-            </div>
-            <div
-              class="flex flex-col items-center gap-1.5 sm:gap-2 bg-gray-100 py-3 sm:py-4 px-1 sm:px-2 rounded-lg"
-            >
-              <h1 class="text-gray-500 text-4xl font-bold">{{ countUnanswered }}</h1>
-              <span class="text-sm font-normal text-gray-700">Chưa làm</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- <div
-          class="mt-4 flex flex-wrap items-center gap-5 ßjustify-between p-6 border-t border-secondary/20"
-        >
-          <div class="flex items-center gap-1.5">
-            <h1
-              class="text-white font-semibold w-6 h-6 flex items-center justify-center rounded-sm bg-primary"
-            >
-              0
-            </h1>
-            <span class="text-sm font-normal text-gray-600">Đang xem</span>
-          </div>
-          <div class="flex items-center gap-1.5">
-            <h1
-              class="text-white font-semibold w-6 h-6 flex items-center justify-center rounded-sm bg-secondary"
-            >
-              0
-            </h1>
-            <span class="text-sm font-normal text-gray-600">Đã làm</span>
-          </div>
-          <div class="flex items-center gap-1.5">
-            <h1
-              class="font-semibold w-6 h-6 border-2 border-amber-500 flex items-center justify-center rounded-sm bg-amber-100 text-amber-700"
-            >
-              0
-            </h1>
-            <span class="text-sm font-normal text-gray-600">Đánh dấu</span>
-          </div>
-          <div class="flex items-center gap-1.5">
-            <h1
-              class="text-gray-500 border-2 border-gray-400 font-semibold w-6 h-6 flex items-center justify-center rounded-sm bg-gray-50"
-            >
-              0
-            </h1>
-            <span class="text-sm font-normal text-gray-600">Chưa làm</span>
-          </div>
-        </div> -->
-
-        <!--Question List -->
-        <div class="hidden lg:block p-4 sm:p-5 lg:p-6 border-t border-secondary/20">
-          <div class="uppercase font-semibold text-sm">Danh sách câu hỏi</div>
-          <div class="flex flex-wrap items-center gap-2 sm:gap-2.5 lg:gap-3 mt-3 sm:mt-4">
-            <div
-              v-for="(item, index) in questionList"
-              :key="item.id"
-              @click="scrollToQuestion(item.id)"
-              class="cursor-pointer w-10 h-10 sm:w-11 sm:h-11 md:w-12 md:h-12 lg:w-10 lg:h-10 xl:w-13 xl:h-13 flex items-center justify-center rounded-lg shrink-0 relative transition-transform hover:scale-105 active:scale-95"
-              :class="getQuestionBadgeClass(item)"
-              :title="`Câu ${index + 1}: ${userAnswer[item.id] !== null ? 'Đã làm' : item.isFlag ? 'Đánh dấu' : 'Chưa làm'}`"
-            >
-              {{ index + 1 }}
-              <span
-                v-if="item.isFlag"
-                class="absolute -top-1 -right-1 w-3 h-3 bg-amber-500 rounded-full border-2 border-white"
-              ></span>
-            </div>
-          </div>
-        </div>
-        <!--Button submit-->
-        <div class="w-full p-4 sm:p-5 lg:p-6 border-t border-secondary/20 mt-auto">
-          <Button class="w-full" icon="send" @click="isOpen = true">Nộp bài thi</Button>
-        </div>
-      </div>
-    </div>
-
-    <!--Mobile Bottom Sheet Backdrop-->
-    <div
-      v-if="isMobileDrawerOpen"
-      @click="isMobileDrawerOpen = false"
-      class="fixed inset-0 bg-black/50 backdrop-blur-2xs z-40 lg:hidden transition-opacity duration-300"
-    ></div>
-
-    <!--Mobile Bottom Sheet (Nhô lên nửa màn hình)-->
-    <div
-      class="fixed left-0 right-0 bottom-0 z-50 lg:hidden bg-white rounded-t-3xl shadow-2xl transition-transform duration-300 ease-out border-t border-gray-200 flex flex-col max-h-[70vh] sm:max-h-[60vh]"
-      :class="isMobileDrawerOpen ? 'translate-y-0' : 'translate-y-full pointer-events-none'"
-    >
-      <!-- Sheet Handle & Header -->
-      <div class="px-5 pt-3 pb-3 flex flex-col shrink-0 border-b border-gray-100">
-        <!-- Drag pill handle -->
-        <div
-          @click="isMobileDrawerOpen = false"
-          class="w-12 h-1.5 bg-gray-300 hover:bg-gray-400 rounded-full mx-auto cursor-pointer mb-2.5 transition-colors"
-        ></div>
-
-        <div class="flex items-center justify-between">
-          <div class="flex flex-col">
-            <span class="font-bold text-base text-gray-900 leading-tight">Danh sách câu hỏi</span>
-            <span class="text-xs text-gray-500 mt-0.5">Chạm vào câu hỏi để chuyển đến câu đó</span>
-          </div>
-          <button
-            @click="isMobileDrawerOpen = false"
-            class="p-2 text-gray-400 hover:text-gray-700 rounded-xl hover:bg-gray-100 transition-colors cursor-pointer"
-            title="Đóng"
-          >
-            <Icon name="x" size="20" />
-          </button>
-        </div>
-
-        <!-- 3 Mini Status Chips -->
-        <div class="grid grid-cols-3 gap-2 mt-3">
-          <div class="flex items-center justify-center gap-1.5 bg-green-50 border border-green-200 py-1.5 px-2 rounded-xl text-xs font-semibold text-green-700">
-            <span class="w-2.5 h-2.5 rounded-full bg-green-600 shrink-0"></span>
-            <span>Đã làm ({{ countAnswered }})</span>
-          </div>
-          <div class="flex items-center justify-center gap-1.5 bg-amber-50 border border-amber-200 py-1.5 px-2 rounded-xl text-xs font-semibold text-amber-700">
-            <span class="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0"></span>
-            <span>Đánh dấu ({{ countFlagged }})</span>
-          </div>
-          <div class="flex items-center justify-center gap-1.5 bg-gray-50 border border-gray-200 py-1.5 px-2 rounded-xl text-xs font-semibold text-gray-600">
-            <span class="w-2.5 h-2.5 rounded-full bg-gray-400 shrink-0"></span>
-            <span>Chưa làm ({{ countUnanswered }})</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Sheet Scrollable Matrix Grid of Questions -->
-      <div class="p-5 overflow-y-auto custom-scrollbar flex-1 min-h-0">
-        <div class="grid grid-cols-5 sm:grid-cols-6 gap-2.5">
-          <button
-            v-for="(item, index) in questionList"
-            :key="item.id"
-            type="button"
-            @click="handleSelectQuestionMobile(item.id)"
-            :class="getQuestionBadgeClass(item)"
-            class="aspect-square rounded-xl flex items-center justify-center text-sm font-bold transition-all duration-150 cursor-pointer shadow-2xs active:scale-95 relative"
-            :title="`Câu ${index + 1}`"
-          >
-            {{ index + 1 }}
             <span
-              v-if="item.isFlag"
-              class="absolute -top-1 -right-1 w-3 h-3 bg-amber-500 rounded-full border-2 border-white"
+              class="w-2 h-2 rounded-full"
+              :class="{
+                'bg-emerald-500': autoSaveStatus === 'saved',
+                'bg-blue-500 animate-pulse': autoSaveStatus === 'saving',
+                'bg-amber-500 animate-pulse': autoSaveStatus === 'offline',
+              }"
             ></span>
-          </button>
-        </div>
-      </div>
-
-      <!-- Sheet Footer: Nộp bài thi -->
-      <div class="p-4 border-t border-gray-200 bg-gray-50/70 shrink-0">
-        <Button class="w-full" icon="send" @click="isOpen = true">Nộp bài thi</Button>
-      </div>
-    </div>
-
-    <!--Mobile Bottom Action Bar (Cố định ở đáy màn hình, click để mở bảng câu hỏi)-->
-    <div
-      @click="isMobileDrawerOpen = true"
-      class="fixed bottom-0 left-0 right-0 z-30 lg:hidden bg-white border-t border-gray-200 px-4 py-2.5 shadow-[0_-4px_16px_rgba(0,0,0,0.08)] flex items-center justify-between gap-3 cursor-pointer select-none"
-    >
-      <div class="flex items-center gap-2.5 min-w-0">
-        <div class="w-8 h-8 rounded-lg bg-secondary/10 flex items-center justify-center text-secondary shrink-0">
-          <Icon name="chevron-up" size="18" />
-        </div>
-        <div class="flex flex-col">
-          <div class="flex items-center gap-1.5">
-            <span class="text-xs text-gray-500 font-medium">Đã làm:</span>
-            <span class="text-sm font-bold text-secondary">
-              {{ countAnswered }}/{{ questionList.length }}
-            </span>
-            <span class="text-xs text-gray-500">câu</span>
+            <span>{{ autoSaveLabel }}</span>
           </div>
-          <span class="text-[11px] text-primary font-semibold flex items-center gap-0.5">
-            Bấm để xem danh sách câu hỏi
+
+          <div
+            v-if="examData"
+            class="px-3.5 py-2 rounded-xl font-mono font-bold text-sm sm:text-base flex items-center gap-2 border"
+            :class="
+              remainingSeconds <= 300
+                ? 'bg-red-50 text-red-600 border-red-200 animate-pulse'
+                : 'bg-blue-50 text-primary border-blue-200'
+            "
+            title="Thời gian đếm ngược đồng bộ theo giờ máy chủ"
+          >
+            <Icon name="clock" size="18" />
+            <span>{{ formattedCountdown }}</span>
+          </div>
+
+          <span
+            v-if="violationCount > 0"
+            class="hidden sm:inline-flex px-2.5 py-1.5 rounded-xl text-xs font-bold bg-red-50 text-red-600 border border-red-200"
+          >
+            Vi phạm: {{ violationCount }} / 3
           </span>
         </div>
       </div>
-      <Button icon="send" @click.stop="isOpen = true">Nộp bài thi</Button>
     </div>
 
-    <!--Popup Confirm Submit-->
+    <!-- Loading / Error -->
+    <div v-if="isLoading" class="flex-1 flex items-center justify-center p-10 text-gray-500 text-sm">
+      Đang khởi tạo phòng thi...
+    </div>
+
+    <div
+      v-else-if="loadError"
+      class="flex-1 flex flex-col items-center justify-center gap-4 p-10 text-center"
+    >
+      <p class="text-sm font-semibold text-red-600">{{ loadError }}</p>
+      <Button variant="secondary" @click="router.push('/student/my-sessions')">
+        Quay lại danh sách ca thi
+      </Button>
+    </div>
+
+    <!-- Main 2-Column Exam Content -->
+    <div
+      v-else-if="examData"
+      class="max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-[1fr_300px] gap-6 items-start pb-24 lg:pb-10"
+    >
+      <!-- Left: Questions List -->
+      <div class="flex flex-col gap-5 min-w-0">
+        <div
+          v-for="(item, index) in questionList"
+          :key="item.id"
+          :id="`question-${item.id}`"
+          class="bg-white rounded-2xl border border-gray-200 shadow-2xs p-5 sm:p-6 flex flex-col gap-4 scroll-mt-24"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-bold text-sm sm:text-base text-primary">
+              Câu {{ index + 1 }} / {{ questionList.length }}
+              <span class="text-xs font-normal text-gray-400 ml-1">({{ item.points }} điểm)</span>
+            </span>
+            <button
+              type="button"
+              @click="toggleFlagQuestion(item)"
+              :class="
+                item.isFlag
+                  ? 'bg-amber-100 text-amber-700 border-amber-300'
+                  : 'bg-gray-50 text-gray-500 border-gray-200 hover:bg-gray-100'
+              "
+              class="px-2.5 py-1 rounded-lg text-xs font-semibold border flex items-center gap-1 cursor-pointer transition-colors"
+            >
+              <Icon name="flag" size="14" />
+              <span>{{ item.isFlag ? 'Bỏ đánh dấu' : 'Đánh dấu' }}</span>
+            </button>
+          </div>
+
+          <div class="text-sm sm:text-base font-semibold text-gray-900 leading-relaxed whitespace-pre-line">
+            {{ item.content }}
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <button
+              v-for="(ans, aIdx) in item.answers"
+              :key="ans.id"
+              type="button"
+              @click="selectAnswer(item.id, ans.id)"
+              :class="
+                userAnswer[item.id] === ans.id
+                  ? 'border-primary bg-primary/8 text-primary font-semibold shadow-2xs'
+                  : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
+              "
+              class="p-3.5 rounded-xl border text-left flex items-center gap-3 transition-all cursor-pointer"
+            >
+              <span
+                :class="
+                  userAnswer[item.id] === ans.id
+                    ? 'bg-primary text-white'
+                    : 'bg-gray-100 text-gray-600'
+                "
+                class="w-7 h-7 rounded-lg font-bold text-xs flex items-center justify-center shrink-0"
+              >
+                {{ labelArray[aIdx] || aIdx + 1 }}
+              </span>
+              <span class="text-xs sm:text-sm break-words">{{ ans.content }}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Sidebar (Desktop) -->
+      <div class="hidden lg:flex flex-col gap-4 sticky top-24">
+        <div class="bg-white rounded-2xl border border-gray-200 shadow-xs p-5 flex flex-col gap-4">
+          <div class="font-bold text-base text-gray-900">Danh sách câu hỏi</div>
+          <div class="grid grid-cols-3 gap-2 text-center text-xs">
+            <div class="p-2 rounded-xl bg-emerald-50 text-emerald-700 font-semibold">
+              <div>{{ countAnswered }}</div>
+              <div class="text-[11px] font-normal">Đã làm</div>
+            </div>
+            <div class="p-2 rounded-xl bg-amber-50 text-amber-700 font-semibold">
+              <div>{{ countFlagged }}</div>
+              <div class="text-[11px] font-normal">Đánh dấu</div>
+            </div>
+            <div class="p-2 rounded-xl bg-gray-100 text-gray-600 font-semibold">
+              <div>{{ countUnanswered }}</div>
+              <div class="text-[11px] font-normal">Chưa làm</div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-5 gap-2">
+            <button
+              v-for="(q, idx) in questionList"
+              :key="q.id"
+              type="button"
+              @click="scrollToQuestion(q.id)"
+              :class="
+                q.isFlag
+                  ? 'bg-amber-400 text-white border-amber-500'
+                  : userAnswer[q.id]
+                    ? 'bg-primary text-white border-primary'
+                    : 'bg-white text-gray-700 border-gray-200 hover:border-primary'
+              "
+              class="aspect-square rounded-xl border text-xs font-bold flex items-center justify-center cursor-pointer transition-all"
+            >
+              {{ idx + 1 }}
+            </button>
+          </div>
+
+          <Button
+            variant="primary"
+            icon="send"
+            :disabled="isSubmitting"
+            customClass="w-full h-11 font-bold"
+            @click="isOpenSubmitConfirm = true"
+          >
+            {{ isSubmitting ? 'Đang nộp bài...' : 'Nộp bài thi' }}
+          </Button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mobile Fixed Submit Bar -->
+    <div
+      v-if="examData"
+      class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-gray-200 px-4 py-3 flex items-center justify-between gap-3 shadow-lg"
+    >
+      <div class="text-xs font-semibold text-gray-700">
+        Đã làm: <span class="text-primary font-bold">{{ countAnswered }}/{{ questionList.length }}</span> câu
+      </div>
+      <Button
+        variant="primary"
+        icon="send"
+        :disabled="isSubmitting"
+        @click="isOpenSubmitConfirm = true"
+      >
+        Nộp bài thi
+      </Button>
+    </div>
+
+    <!-- Submit Confirm Popup -->
     <PopupConfirm
-      v-model="isOpen"
+      v-model="isOpenSubmitConfirm"
+      variant="warning"
       title="Xác nhận nộp bài"
-      :message="`Bạn có chắc chắn muốn nộp bài &quot;${examTitle}&quot; không ?`"
-    ></PopupConfirm>
+      :message="
+        countUnanswered > 0
+          ? `Bạn còn ${countUnanswered} câu chưa trả lời. Bạn có chắc chắn muốn nộp bài ngay bây giờ không?`
+          : 'Bạn đã hoàn thành tất cả câu hỏi. Xác nhận nộp bài thi?'
+      "
+      @confirm="handleSubmitExam('manual')"
+    />
+
+    <!-- Split-Screen Warning Overlay -->
+    <Teleport to="body">
+      <div
+        v-if="isSplitScreenWarning && examData && !isSubmitting"
+        class="fixed inset-0 z-[80] bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+      >
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-red-200 text-center flex flex-col items-center gap-4">
+          <div class="w-14 h-14 rounded-full bg-red-100 text-red-600 flex items-center justify-center">
+            <Icon name="alert-triangle" size="28" />
+          </div>
+          <h3 class="text-lg font-bold text-gray-900">Phát hiện thu nhỏ / chia đôi màn hình</h3>
+          <p class="text-sm text-gray-600 leading-relaxed">
+            Hệ thống không cho phép chia đôi màn hình hoặc thu nhỏ cửa sổ khi làm bài thi.
+            Vui lòng phóng to cửa sổ trình duyệt để tiếp tục làm bài.
+            <span class="block mt-1 font-semibold text-red-600">
+              Số lần vi phạm hiện tại: {{ violationCount }} / 3 (quá 3 lần sẽ tự động nộp bài).
+            </span>
+          </p>
+          <Button variant="primary" customClass="w-full h-10 font-bold" @click="requestFullScreenMode">
+            Mở toàn màn hình để tiếp tục
+          </Button>
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>
 
-<script setup>
-import { ref, computed } from 'vue'
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import Icon from '@/components/custom/Icon.vue'
 import Button from '@/components/custom/Button.vue'
 import PopupConfirm from '@/components/custom/PopupConfirm.vue'
-import Popup from '@/components/custom/Popup.vue'
-import Input from '@/components/custom/Input.vue'
+import ToastMessage from '@/components/custom/ToastMessage.vue'
+import {
+  consumePrefetchedExamStart,
+  logStudentIntegrityEventsApi,
+  recordStudentViolationApi,
+  saveStudentAnswerApi,
+  startStudentSessionApi,
+  submitStudentExamApi,
+  syncStudentAnswersApi,
+  type StudentIntegrityEventPayload,
+  type StudentTakeExamDataDto,
+} from '@/api/student.api'
 
-const examTitle = ref('Kiểm tra giữa kỳ 1')
+const route = useRoute()
+const router = useRouter()
 
-const isOpen = ref(false)
-const isMobileDrawerOpen = ref(false)
+const isLoading = ref(true)
+const isSubmitting = ref(false)
+const loadError = ref('')
+const isOpenSubmitConfirm = ref(false)
 
-const handleSelectAnswer = (questionId, answerId) => {
-  userAnswer.value[questionId] = answerId
-}
-
-const scrollToQuestion = (questionId) => {
-  const el = document.getElementById('exam-question-' + questionId)
-  if (el) {
-    el.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }
-}
-
-const handleSelectQuestionMobile = (questionId) => {
-  isMobileDrawerOpen.value = false
-  setTimeout(() => {
-    scrollToQuestion(questionId)
-  }, 200)
-}
-
-const getQuestionBadgeClass = (item) => {
-  if (userAnswer.value[item.id] !== null) {
-    if (item.isFlag) {
-      return 'bg-secondary text-white ring-2 ring-amber-500 ring-offset-1 font-bold'
-    }
-    return 'bg-secondary text-white font-bold'
-  }
-  if (item.isFlag) {
-    return 'bg-amber-100 text-amber-700 border-2 border-amber-500 font-bold'
-  }
-  return 'border-2 border-gray-300 text-gray-700 bg-white hover:bg-gray-50 font-bold'
-}
-
-const countFlagged = computed(() => {
-  return questionList.value.filter((item) => item.isFlag).length
-})
-
-const countAnswered = computed(() => {
-  return questionList.value.filter((item) => userAnswer.value[item.id] !== null).length
-})
-
-const countUnanswered = computed(() => {
-  return questionList.value.filter((item) => userAnswer.value[item.id] === null).length
-})
-// const handleToggleFlag = () => {
-//   isFlag.value = !isFlag.value
-// }
-
-const userAnswer = ref({
-  1: null,
-  2: null,
-  3: null,
-  4: null,
-  5: null,
-})
-const questionList = ref([
+const examData = ref<StudentTakeExamDataDto | null>(null)
+const questionList = ref<
   {
-    id: 1,
-    content: 'Học máy (Machine Learning) là gì?',
-    isFlag: false,
-    listAnswer: [
-      {
-        id: 1,
-        content: ' Là lĩnh vực giúp máy tính học từ dữ liệu mà không cần lập trình tường minh',
-      },
-      {
-        id: 2,
-        content: ' Là việc lắp ráp phần cứng máy tính',
-      },
-      {
-        id: 3,
-        content: 'Là quá trình thiết kế giao diện website',
-      },
-      {
-        id: 4,
-        content: ' Là một hệ điều hành',
-      },
-    ],
-    answerCorrect: 1,
-  },
-  {
-    id: 2,
-    content: 'Dữ liệu dùng để huấn luyện mô hình được gọi là gì?',
-    isFlag: false,
-    listAnswer: [
-      {
-        id: 1,
-        content: 'Dữ liệu kiểm thử',
-      },
-      {
-        id: 2,
-        content: 'Dữ liệu huấn luyện',
-      },
-      {
-        id: 3,
-        content: 'Dữ liệu dự đoán',
-      },
-      {
-        id: 4,
-        content: 'Dữ liệu đầu ra',
-      },
-    ],
-    answerCorrect: 2,
-  },
-  {
-    id: 3,
-    content: 'Học có giám sát (Supervised Learning) sử dụng loại dữ liệu nào?',
-    isFlag: false,
-    listAnswer: [
-      {
-        id: 1,
-        content: 'Dữ liệu có nhãn',
-      },
-      {
-        id: 2,
-        content: 'Dữ liệu không có nhãn',
-      },
-      {
-        id: 3,
-        content: 'Dữ liệu bị thiếu',
-      },
-      {
-        id: 4,
-        content: 'Dữ liệu ngẫu nhiên',
-      },
-    ],
-    answerCorrect: 1,
-  },
-  {
-    id: 4,
-    content: 'Bài toán dự đoán giá nhà thuộc loại nào?',
-    isFlag: false,
-    listAnswer: [
-      {
-        id: 1,
-        content: 'Phân cụm',
-      },
-      {
-        id: 2,
-        content: 'Hồi quy',
-      },
-      {
-        id: 3,
-        content: 'Giảm chiều dữ liệu',
-      },
-      {
-        id: 4,
-        content: 'Khai phá luật kết hợp',
-      },
-    ],
-    answerCorrect: 2,
-  },
-  {
-    id: 5,
-    content: 'Mục tiêu của bài toán phân cụm (Clustering) là gì?',
-    isFlag: false,
-    listAnswer: [
-      {
-        id: 1,
-        content: 'Dự đoán giá trị số',
-      },
-      {
-        id: 2,
-        content: 'Phân loại dữ liệu theo nhãn có sẵn',
-      },
-      {
-        id: 3,
-        content: 'Nhóm các đối tượng tương đồng lại với nhau',
-      },
-      {
-        id: 4,
-        content: 'Loại bỏ dữ liệu nhiễu',
-      },
-    ],
-    answerCorrect: 3,
-  },
-])
+    id: number
+    content: string
+    points: number
+    isFlag: boolean
+    answers: { id: number; content: string }[]
+  }[]
+>([])
+const userAnswer = ref<Record<number, number>>({})
+const remainingSeconds = ref(0)
+const violationCount = ref(0)
 const labelArray = ['A', 'B', 'C', 'D']
 
-const isOpenPopup = ref(false)
+const toastState = ref({
+  isOpen: false,
+  type: 'warning' as 'info' | 'success' | 'warning' | 'error',
+  label: '',
+  content: '',
+})
+
+const showToast = (
+  type: 'info' | 'success' | 'warning' | 'error',
+  label: string,
+  content: string,
+) => {
+  toastState.value = { isOpen: true, type, label, content }
+}
+
+const countAnswered = computed(
+  () => questionList.value.filter((q) => Boolean(userAnswer.value[q.id])).length,
+)
+const countFlagged = computed(() => questionList.value.filter((q) => q.isFlag).length)
+const countUnanswered = computed(() => questionList.value.length - countAnswered.value)
+
+const formattedCountdown = computed(() => {
+  const total = Math.max(0, remainingSeconds.value)
+  const hrs = Math.floor(total / 3600)
+  const mins = Math.floor((total % 3600) / 60)
+  const secs = total % 60
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return hrs > 0 ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`
+})
+
+let timerInterval: ReturnType<typeof setInterval> | null = null
+let syncInterval: ReturnType<typeof setInterval> | null = null
+const MAX_VIOLATIONS = 3
+const isSplitScreenWarning = ref(false)
+let lastViolationAt = 0
+let resizeCheckTimeout: ReturnType<typeof setTimeout> | null = null
+
+// Server-authoritative monotonic countdown anchor (immune to local OS clock tampering)
+let serverAnchorRemainingSec = 0
+let serverAnchorPerfMs = 0
+
+const anchorServerTimer = (serverRemainingSec: number) => {
+  serverAnchorRemainingSec = Math.max(0, Math.floor(serverRemainingSec))
+  serverAnchorPerfMs = performance.now()
+  remainingSeconds.value = serverAnchorRemainingSec
+}
+
+const recomputeCountdownFromAnchor = () => {
+  const elapsedSec = Math.floor((performance.now() - serverAnchorPerfMs) / 1000)
+  remainingSeconds.value = Math.max(0, serverAnchorRemainingSec - elapsedSec)
+}
+
+// Auto-save & LocalStorage Draft state
+type AutoSaveStatus = 'saved' | 'saving' | 'offline'
+const autoSaveStatus = ref<AutoSaveStatus>('saved')
+const lastSavedTimeText = ref('')
+const unsyncedQuestionIds = ref<Set<number>>(new Set())
+
+const autoSaveLabel = computed(() => {
+  if (autoSaveStatus.value === 'saving') return 'Đang lưu nháp...'
+  if (autoSaveStatus.value === 'offline') return 'Mất kết nối • Đã lưu tạm trên máy'
+  return lastSavedTimeText.value ? `Đã lưu lúc ${lastSavedTimeText.value}` : 'Tự động lưu đang bật'
+})
+
+const autoSaveDetail = computed(() => {
+  if (autoSaveStatus.value === 'offline') {
+    return 'Đáp án đã được lưu an toàn trong máy. Hệ thống sẽ tự động gửi lên máy chủ khi có mạng trở lại.'
+  }
+  return 'Mọi đáp án bạn chọn đều tự động lưu vào trình duyệt và đồng bộ ngầm lên máy chủ.'
+})
+
+interface LocalExamDraft {
+  participantId: number
+  sessionId: number
+  answers: Record<number, number>
+  flaggedIds: number[]
+  updatedAt: number
+}
+
+const getDraftStorageKey = (sessionId: number, participantId: number) =>
+  `onlinequizz_exam_draft_${sessionId}_${participantId}`
+
+const readLocalDraft = (sessionId: number, participantId: number): LocalExamDraft | null => {
+  try {
+    const raw = localStorage.getItem(getDraftStorageKey(sessionId, participantId))
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (parsed && parsed.participantId === participantId && parsed.sessionId === sessionId) {
+      return parsed
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+const persistLocalDraft = () => {
+  if (!examData.value) return
+  const draft: LocalExamDraft = {
+    participantId: examData.value.participantId,
+    sessionId: examData.value.sessionId,
+    answers: { ...userAnswer.value },
+    flaggedIds: questionList.value.filter((q) => q.isFlag).map((q) => q.id),
+    updatedAt: Date.now(),
+  }
+  try {
+    localStorage.setItem(
+      getDraftStorageKey(examData.value.sessionId, examData.value.participantId),
+      JSON.stringify(draft),
+    )
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+const clearLocalDraft = () => {
+  if (!examData.value) return
+  try {
+    localStorage.removeItem(
+      getDraftStorageKey(examData.value.sessionId, examData.value.participantId),
+    )
+  } catch {
+    // ignore
+  }
+}
+
+const formatNowTime = () =>
+  new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+
+const syncAnswersWithServer = async (showReconnectToast = false) => {
+  if (!examData.value || isSubmitting.value) return
+
+  const answersToSync =
+    unsyncedQuestionIds.value.size > 0
+      ? Array.from(unsyncedQuestionIds.value)
+          .filter((qid) => Number(userAnswer.value[qid]) > 0)
+          .map((qid) => ({ questionId: qid, answerId: Number(userAnswer.value[qid]) }))
+      : Object.entries(userAnswer.value)
+          .filter(([, aid]) => Number(aid) > 0)
+          .map(([qid, aid]) => ({ questionId: Number(qid), answerId: Number(aid) }))
+
+  if (!navigator.onLine) {
+    autoSaveStatus.value = 'offline'
+    return
+  }
+
+  autoSaveStatus.value = 'saving'
+  try {
+    const res = await syncStudentAnswersApi(examData.value.participantId, answersToSync)
+
+    if (!res.synced && res.status && res.status !== 'in_progress') {
+      clearLocalDraft()
+      showToast(
+        'error',
+        'Phiên thi đã kết thúc',
+        res.status === 'suspened'
+          ? 'Bài thi của bạn đã bị giám thị đình chỉ.'
+          : 'Bài thi của bạn đã được nộp trên hệ thống.',
+      )
+      router.replace('/student/my-sessions')
+      return
+    }
+
+    unsyncedQuestionIds.value.clear()
+    anchorServerTimer(res.remainingSeconds)
+    autoSaveStatus.value = 'saved'
+    lastSavedTimeText.value = formatNowTime()
+
+    if (showReconnectToast) {
+      showToast(
+        'success',
+        'Đã kết nối lại',
+        'Toàn bộ đáp án nháp và thời gian làm bài đã được đồng bộ với máy chủ.',
+      )
+    }
+
+    if (res.remainingSeconds <= 0 && !isSubmitting.value) {
+      handleSubmitExam('timeout')
+    }
+  } catch {
+    autoSaveStatus.value = 'offline'
+  }
+}
+
+const pendingIntegrityEvents = ref<StudentIntegrityEventPayload[]>([])
+let offlineStartedAtMs: number | null = null
+
+const flushIntegrityEvents = async () => {
+  if (!examData.value || !navigator.onLine || pendingIntegrityEvents.value.length === 0) return
+  const batch = [...pendingIntegrityEvents.value]
+  pendingIntegrityEvents.value = []
+  try {
+    await logStudentIntegrityEventsApi(examData.value.participantId, batch)
+  } catch {
+    pendingIntegrityEvents.value = [...batch, ...pendingIntegrityEvents.value].slice(0, 30)
+  }
+}
+
+const queueIntegrityEvent = (event: StudentIntegrityEventPayload) => {
+  pendingIntegrityEvents.value.push({
+    ...event,
+    clientTimestamp: event.clientTimestamp || new Date().toISOString(),
+  })
+  if (navigator.onLine) {
+    flushIntegrityEvents()
+  }
+}
+
+const handleNetworkOnline = () => {
+  const offlineDurationSec =
+    offlineStartedAtMs !== null ? Math.max(1, Math.round((Date.now() - offlineStartedAtMs) / 1000)) : null
+  offlineStartedAtMs = null
+
+  queueIntegrityEvent({
+    eventType: 'network_online',
+    title: 'Kết nối lại mạng',
+    detail: offlineDurationSec
+      ? `Khôi phục mạng sau ${offlineDurationSec} giây gián đoạn`
+      : 'Đã kết nối lại mạng và đồng bộ đáp án',
+    metadata: offlineDurationSec ? { offlineDurationSec } : undefined,
+  })
+  syncAnswersWithServer(true)
+}
+
+const handleNetworkOffline = () => {
+  autoSaveStatus.value = 'offline'
+  if (offlineStartedAtMs === null) {
+    offlineStartedAtMs = Date.now()
+  }
+  queueIntegrityEvent({
+    eventType: 'network_offline',
+    title: 'Mất kết nối mạng',
+    detail: 'Trình duyệt mất kết nối, bài làm tạm lưu trên máy',
+  })
+  showToast(
+    'warning',
+    'Mất kết nối mạng',
+    'Đáp án của bạn vẫn đang được lưu tạm trên máy và sẽ tự đồng bộ khi có mạng lại.',
+  )
+}
+
+const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+  if (examData.value && !isSubmitting.value) {
+    persistLocalDraft()
+    e.preventDefault()
+    e.returnValue = ''
+  }
+}
+
+const isSplitScreen = () => {
+  // Chỉ áp dụng kiểm tra chia đôi / thu nhỏ cửa sổ trên màn hình desktop (> 768px)
+  if (window.screen.availWidth <= 768) return false
+  const widthRatio = window.outerWidth / window.screen.availWidth
+  const heightRatio = window.outerHeight / window.screen.availHeight
+  return widthRatio < 0.78 || heightRatio < 0.75
+}
+
+const requestFullScreenMode = async () => {
+  try {
+    if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+      await document.documentElement.requestFullscreen()
+    }
+  } catch {
+    // Người dùng có thể tự phóng to cửa sổ trình duyệt
+  } finally {
+    isSplitScreenWarning.value = isSplitScreen()
+  }
+}
+
+const triggerViolation = async (
+  reason: string,
+  eventType: 'tab_switch' | 'window_blur' | 'split_screen' | 'violation' = 'violation',
+) => {
+  if (!examData.value || isSubmitting.value) return
+  const now = Date.now()
+  // Tránh đếm trùng nhiều sự kiện (visibilitychange + blur) xảy ra cùng lúc
+  if (now - lastViolationAt < 1500) return
+  lastViolationAt = now
+
+  try {
+    const res = await recordStudentViolationApi(examData.value.participantId, {
+      eventType,
+      reason,
+    })
+    violationCount.value = res.violationCount
+
+    if (res.violationCount > MAX_VIOLATIONS) {
+      showToast(
+        'error',
+        'Tự động nộp bài',
+        `Bạn đã vi phạm quá ${MAX_VIOLATIONS} lần (${reason}). Hệ thống đang tự động nộp bài thi!`,
+      )
+      await handleSubmitExam('max_violations')
+      return
+    }
+
+    const remainingWarnings = MAX_VIOLATIONS - res.violationCount
+    const warningNote =
+      remainingWarnings === 0
+        ? 'Cảnh báo cuối cùng: nếu vi phạm thêm 1 lần nữa, hệ thống sẽ tự động nộp bài!'
+        : `Nếu vi phạm quá ${MAX_VIOLATIONS} lần, hệ thống sẽ tự động nộp bài.`
+
+    showToast(
+      'warning',
+      `Cảnh báo vi phạm (${res.violationCount}/${MAX_VIOLATIONS})`,
+      `${reason}. ${warningNote}`,
+    )
+  } catch {
+    // ignore
+  }
+}
+
+const handleVisibilityChange = () => {
+  if (document.hidden) {
+    triggerViolation('Bạn vừa chuyển sang tab hoặc ẩn màn hình thi', 'tab_switch')
+  }
+}
+
+const handleWindowBlur = () => {
+  if (!document.hidden && !isOpenSubmitConfirm.value) {
+    triggerViolation('Bạn vừa rời khỏi cửa sổ làm bài thi', 'window_blur')
+  }
+}
+
+const handleWindowResize = () => {
+  if (resizeCheckTimeout) clearTimeout(resizeCheckTimeout)
+  resizeCheckTimeout = setTimeout(() => {
+    const split = isSplitScreen()
+    isSplitScreenWarning.value = split
+    if (split) {
+      triggerViolation('Phát hiện thu nhỏ hoặc chia đôi màn hình', 'split_screen')
+    }
+  }, 300)
+}
+
+const handleBlockDevToolsKeys = (e: KeyboardEvent) => {
+  const key = e.key.toUpperCase()
+  const isF12 = e.key === 'F12' || e.keyCode === 123
+  const isInspectShortcut =
+    (e.ctrlKey && e.shiftKey && ['I', 'J', 'C'].includes(key)) ||
+    (e.metaKey && e.altKey && ['I', 'J', 'C'].includes(key))
+  const isViewSource = (e.ctrlKey || e.metaKey) && key === 'U'
+
+  if (isF12 || isInspectShortcut || isViewSource) {
+    e.preventDefault()
+    e.stopPropagation()
+    queueIntegrityEvent({
+      eventType: 'devtools_blocked',
+      title: 'Chặn mở công cụ nhà phát triển',
+      detail: `Phát hiện phím tắt bị cấm (${isF12 ? 'F12' : isViewSource ? 'Ctrl+U' : `Ctrl+Shift+${key}`})`,
+    })
+    showToast('warning', 'Thao tác bị chặn', 'Không được phép mở công cụ nhà phát triển (F12) khi đang làm bài thi.')
+  }
+}
+
+const handleContextMenu = (e: MouseEvent) => {
+  e.preventDefault()
+}
+
+onMounted(async () => {
+  const sessionId = Number(route.params.id)
+  if (!Number.isInteger(sessionId) || sessionId <= 0) {
+    loadError.value = 'Mã ca thi không hợp lệ'
+    isLoading.value = false
+    return
+  }
+
+  try {
+    const data = consumePrefetchedExamStart(sessionId) ?? (await startStudentSessionApi(sessionId))
+    examData.value = data
+
+    // Khôi phục bản nháp local (nếu học sinh vừa F5 hoặc rớt mạng trước khi kịp gửi lên server)
+    const localDraft = readLocalDraft(data.sessionId, data.participantId)
+    const serverAnswers = data.savedAnswers || {}
+    const mergedAnswers: Record<number, number> = { ...serverAnswers }
+    const pendingSyncIds: number[] = []
+
+    if (localDraft?.answers) {
+      for (const [qidStr, aidVal] of Object.entries(localDraft.answers)) {
+        const qid = Number(qidStr)
+        const aid = Number(aidVal)
+        if (qid > 0 && aid > 0) {
+          mergedAnswers[qid] = aid
+          if (serverAnswers[qid] !== aid) {
+            pendingSyncIds.push(qid)
+          }
+        }
+      }
+    }
+
+    const flaggedSet = new Set(localDraft?.flaggedIds || [])
+    questionList.value = data.questions.map((q) => ({
+      ...q,
+      isFlag: flaggedSet.has(q.id),
+    }))
+    userAnswer.value = mergedAnswers
+    violationCount.value = data.violationCount
+    anchorServerTimer(data.remainingSeconds)
+    persistLocalDraft()
+
+    if (Object.keys(mergedAnswers).length > 0 && localDraft) {
+      showToast(
+        'info',
+        'Đã khôi phục bài làm',
+        `Hệ thống đã giữ nguyên ${Object.keys(mergedAnswers).length} đáp án và thời gian chuẩn từ máy chủ.`,
+      )
+    }
+
+    if (data.violationCount > MAX_VIOLATIONS || data.remainingSeconds <= 0) {
+      await handleSubmitExam(data.violationCount > MAX_VIOLATIONS ? 'max_violations' : 'timeout')
+      return
+    }
+
+    if (pendingSyncIds.length > 0) {
+      pendingSyncIds.forEach((qid) => unsyncedQuestionIds.value.add(qid))
+      await syncAnswersWithServer(false)
+    } else {
+      lastSavedTimeText.value = formatNowTime()
+      autoSaveStatus.value = navigator.onLine ? 'saved' : 'offline'
+    }
+
+    isSplitScreenWarning.value = isSplitScreen()
+
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    window.addEventListener('blur', handleWindowBlur)
+    window.addEventListener('resize', handleWindowResize)
+    window.addEventListener('keydown', handleBlockDevToolsKeys, true)
+    document.addEventListener('contextmenu', handleContextMenu)
+    window.addEventListener('online', handleNetworkOnline)
+    window.addEventListener('offline', handleNetworkOffline)
+    window.addEventListener('beforeunload', handleBeforeUnload)
+
+    // Đếm ngược dùng monotonic performance.now() neo theo giờ Server (tránh gian lận chỉnh giờ máy tính)
+    timerInterval = setInterval(() => {
+      recomputeCountdownFromAnchor()
+      if (remainingSeconds.value <= 0 && !isSubmitting.value) {
+        handleSubmitExam('timeout')
+      }
+    }, 500)
+
+    // Đồng bộ ngầm đáp án & kiểm tra lại giờ chuẩn Server mỗi 20 giây
+    syncInterval = setInterval(() => {
+      syncAnswersWithServer(false)
+    }, 20000)
+  } catch (error: any) {
+    loadError.value = error.message || 'Không thể khởi tạo bài thi'
+  } finally {
+    isLoading.value = false
+  }
+})
+
+onUnmounted(() => {
+  if (timerInterval) clearInterval(timerInterval)
+  if (syncInterval) clearInterval(syncInterval)
+  if (resizeCheckTimeout) clearTimeout(resizeCheckTimeout)
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
+  window.removeEventListener('blur', handleWindowBlur)
+  window.removeEventListener('resize', handleWindowResize)
+  window.removeEventListener('keydown', handleBlockDevToolsKeys, true)
+  document.removeEventListener('contextmenu', handleContextMenu)
+  window.removeEventListener('online', handleNetworkOnline)
+  window.removeEventListener('offline', handleNetworkOffline)
+  window.removeEventListener('beforeunload', handleBeforeUnload)
+})
+
+const toggleFlagQuestion = (item: { isFlag: boolean }) => {
+  item.isFlag = !item.isFlag
+  persistLocalDraft()
+}
+
+const selectAnswer = async (questionId: number, answerId: number) => {
+  userAnswer.value[questionId] = answerId
+  // 1. Lưu ngay lập tức vào localStorage để chống mất bài khi F5/rớt mạng
+  persistLocalDraft()
+
+  if (!examData.value) return
+  if (!navigator.onLine) {
+    unsyncedQuestionIds.value.add(questionId)
+    autoSaveStatus.value = 'offline'
+    return
+  }
+
+  // 2. Gửi ngầm lên Server ngay khi học sinh chọn
+  autoSaveStatus.value = 'saving'
+  try {
+    await saveStudentAnswerApi(examData.value.participantId, questionId, answerId)
+    unsyncedQuestionIds.value.delete(questionId)
+    autoSaveStatus.value = unsyncedQuestionIds.value.size > 0 ? 'offline' : 'saved'
+    lastSavedTimeText.value = formatNowTime()
+  } catch {
+    unsyncedQuestionIds.value.add(questionId)
+    autoSaveStatus.value = 'offline'
+  }
+}
+
+const scrollToQuestion = (questionId: number) => {
+  const el = document.getElementById(`question-${questionId}`)
+  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+}
+
+const handleSubmitExam = async (
+  submitReason: 'manual' | 'timeout' | 'max_violations' = 'manual',
+) => {
+  if (!examData.value || isSubmitting.value) return
+  isSubmitting.value = true
+
+  try {
+    await flushIntegrityEvents()
+    const finalAnswers = Object.entries(userAnswer.value)
+      .filter(([, aid]) => Number(aid) > 0)
+      .map(([qid, aid]) => ({ questionId: Number(qid), answerId: Number(aid) }))
+    const res = await submitStudentExamApi(examData.value.participantId, finalAnswers, submitReason)
+    if (timerInterval) clearInterval(timerInterval)
+    if (syncInterval) clearInterval(syncInterval)
+    clearLocalDraft()
+    router.replace(`/student/results/${res.participantId}`)
+  } catch (error: any) {
+    isSubmitting.value = false
+    showToast('error', 'Nộp bài thất bại', error.message || 'Vui lòng thử lại')
+  }
+}
 </script>

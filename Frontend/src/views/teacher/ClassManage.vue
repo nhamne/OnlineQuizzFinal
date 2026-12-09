@@ -1,5 +1,16 @@
 <template>
   <div class="w-full h-full flex flex-col pb-8 sm:pb-10">
+    <!-- Toast Notification -->
+    <Teleport to="body">
+      <ToastMessage
+        v-model="toastState.isOpen"
+        :type="toastState.type"
+        :label="toastState.label"
+        :content="toastState.content"
+        class="!fixed !top-5 !right-5 !z-[70]"
+      />
+    </Teleport>
+
     <!-- Header -->
     <div
       class="w-full flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 sm:gap-4"
@@ -14,7 +25,7 @@
       <Button
         class="w-full sm:w-auto text-xs sm:text-sm py-2.5 sm:py-3"
         icon="plus"
-        @click="isOpen = true"
+        @click="openCreateModal"
       >
         Tạo lớp học mới
       </Button>
@@ -67,21 +78,54 @@
       <div>Trang <span class="font-bold text-black/80">1</span> / 1</div>
     </div>
 
+    <!-- Loading state -->
+    <div
+      v-if="isLoading"
+      class="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6"
+    >
+      <div
+        v-for="n in 3"
+        :key="n"
+        class="h-64 rounded-2xl border border-gray-100 bg-white p-5 animate-pulse flex flex-col justify-between"
+      >
+        <div class="h-20 bg-gray-100 rounded-xl"></div>
+        <div class="space-y-2.5">
+          <div class="h-4 bg-gray-100 rounded w-2/3"></div>
+          <div class="h-3 bg-gray-100 rounded w-1/3"></div>
+          <div class="h-10 bg-gray-100 rounded-xl"></div>
+        </div>
+      </div>
+    </div>
+
     <!-- Empty state -->
     <div
-      v-if="filteredClasses.length === 0"
+      v-else-if="filteredClasses.length === 0"
       class="bg-white rounded-2xl border border-gray-100 p-8 text-center text-gray-400 mt-4 shadow-sm"
     >
       <div
         class="w-12 h-12 rounded-full bg-gray-100 mx-auto flex items-center justify-center text-gray-400 mb-2"
       >
-        <Icon name="search" size="22" />
+        <Icon :name="listClasses.length === 0 ? 'home-add' : 'search'" size="22" />
       </div>
-      <p class="text-sm font-semibold text-gray-700">Không tìm thấy lớp học nào</p>
-      <p class="text-xs text-gray-400 mt-1">
-        Hãy thử tìm kiếm với từ khóa khác hoặc đặt lại bộ lọc
+      <p class="text-sm font-semibold text-gray-700">
+        {{ listClasses.length === 0 ? 'Chưa có lớp học nào' : 'Không tìm thấy lớp học nào' }}
       </p>
-      <Button variant="secondary" class="mt-4 mx-auto text-xs" @click="resetFilter"
+      <p class="text-xs text-gray-400 mt-1">
+        {{
+          listClasses.length === 0
+            ? 'Hãy tạo lớp học đầu tiên để bắt đầu quản lý sinh viên và ca thi'
+            : 'Hãy thử tìm kiếm với từ khóa khác hoặc đặt lại bộ lọc'
+        }}
+      </p>
+      <Button
+        v-if="listClasses.length === 0"
+        variant="primary"
+        icon="plus"
+        class="mt-4 mx-auto text-xs"
+        @click="openCreateModal"
+        >Tạo lớp học mới</Button
+      >
+      <Button v-else variant="secondary" class="mt-4 mx-auto text-xs" @click="resetFilter"
         >Đặt lại bộ lọc</Button
       >
     </div>
@@ -99,7 +143,7 @@
         >
           <button
             type="button"
-            class="p-1.5 rounded-lg bg-black/35 hover:bg-black/55 text-white transition-colors cursor-pointer"
+            class="w-8 h-8 inline-flex items-center justify-center shrink-0 rounded-lg bg-black/35 hover:bg-black/55 text-white transition-colors cursor-pointer"
             title="Chỉnh sửa lớp học"
             @click.stop="editClass(item.id)"
           >
@@ -107,7 +151,7 @@
           </button>
           <button
             type="button"
-            class="p-1.5 rounded-lg bg-black/35 hover:bg-red-600 text-white transition-colors cursor-pointer"
+            class="w-8 h-8 inline-flex items-center justify-center shrink-0 rounded-lg bg-black/35 hover:bg-red-600 text-white transition-colors cursor-pointer"
             title="Xóa lớp học"
             @click.stop="deleteClass(item.id)"
           >
@@ -147,7 +191,7 @@
               <button
                 type="button"
                 @click="copyCode(item.codeJoin, item.id)"
-                class="p-1.5 sm:p-2 rounded-lg bg-white shadow-xs text-secondary hover:bg-secondary hover:text-white transition-all cursor-pointer shrink-0"
+                class="w-8 h-8 sm:w-9 sm:h-9 inline-flex items-center justify-center rounded-lg bg-white shadow-xs text-secondary hover:bg-secondary hover:text-white transition-all cursor-pointer shrink-0"
                 :title="copiedId === item.id ? 'Đã sao chép' : 'Sao chép mã'"
               >
                 <Icon :name="copiedId === item.id ? 'check' : 'copy'" size="18" />
@@ -208,7 +252,7 @@
       v-model="isOpenPopupConfirm"
       variant="warning"
       title="Xóa lớp học"
-      :message="`Bạn chắc chắn muốn xóa lớp học ${nameClass}?`"
+      :message="`Bạn chắc chắn muốn xóa lớp học ${deletingClassName}?`"
       @confirm="handleConfirmDelete"
     />
   </div>
@@ -221,9 +265,17 @@ import Search from '@/components/custom/Search.vue'
 import PopupConfirm from '@/components/custom/PopupConfirm.vue'
 import Icon from '@/components/custom/Icon.vue'
 import Popup from '@/components/custom/Popup.vue'
-import { computed, ref } from 'vue'
+import ToastMessage from '@/components/custom/ToastMessage.vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useWindowSize } from '@vueuse/core'
+import {
+  createClassApi,
+  deleteClassApi,
+  getTeacherClassesApi,
+  updateClassApi,
+  type TeacherClassDto,
+} from '@/api/class.api'
 
 const { width } = useWindowSize()
 const isMobile = computed(() => {
@@ -244,50 +296,53 @@ interface Class {
   codeJoin: string
 }
 
-const listClasses = ref<Class[]>([
-  {
-    id: 1,
-    nameClass: 'Lớp 12A1',
-    quantity: 25,
-    createdAt: '2023-01-01',
-    codeJoin: '123456',
-  },
-  {
-    id: 2,
-    nameClass: 'Trí tuệ nhân tạo',
-    quantity: 2,
-    createdAt: '2025-01-01',
-    codeJoin: '987654',
-  },
-  {
-    id: 3,
-    nameClass: 'Lập trình C++',
-    quantity: 5,
-    createdAt: '2025-11-11',
-    codeJoin: '778899',
-  },
-  {
-    id: 4,
-    nameClass: 'Lập trình Java',
-    quantity: 31,
-    createdAt: '2025-11-11',
-    codeJoin: '741258',
-  },
-  {
-    id: 5,
-    nameClass: 'Mạng máy tính',
-    quantity: 0,
-    createdAt: '2025-11-11',
-    codeJoin: '556677',
-  },
-  {
-    id: 6,
-    nameClass: 'Hệ quản trị CSDL',
-    quantity: 18,
-    createdAt: '2025-11-11',
-    codeJoin: '334455',
-  },
-])
+const formatCreatedAt = (isoString: string | null) => {
+  if (!isoString) return ''
+  return isoString.slice(0, 10)
+}
+
+const mapDtoToClass = (dto: TeacherClassDto): Class => ({
+  id: dto.id,
+  nameClass: dto.name,
+  quantity: dto.student_count ?? 0,
+  createdAt: formatCreatedAt(dto.created_at),
+  codeJoin: dto.join_code || '',
+})
+
+const toastState = ref({
+  isOpen: false,
+  type: 'success' as 'info' | 'success' | 'warning' | 'error',
+  label: '',
+  content: '',
+})
+
+const showToast = (
+  type: 'info' | 'success' | 'warning' | 'error',
+  label: string,
+  content: string,
+) => {
+  toastState.value = { isOpen: true, type, label, content }
+}
+
+const listClasses = ref<Class[]>([])
+const isLoading = ref(false)
+const isSubmitting = ref(false)
+
+const fetchClasses = async () => {
+  isLoading.value = true
+  try {
+    const data = await getTeacherClassesApi()
+    listClasses.value = data.map(mapDtoToClass)
+  } catch (error: any) {
+    showToast('error', 'Tải dữ liệu thất bại', error.message || 'Không thể tải danh sách lớp học')
+  } finally {
+    isLoading.value = false
+  }
+}
+
+onMounted(() => {
+  fetchClasses()
+})
 
 const searchQuery = ref('')
 const selectedSize = ref<string>('all')
@@ -311,6 +366,7 @@ const resetFilter = () => {
   searchQuery.value = ''
   selectedSize.value = 'all'
   selectedSort.value = 'new'
+  fetchClasses()
 }
 
 const listClassSize = [
@@ -354,7 +410,7 @@ const filteredClasses = computed(() => {
   } else if (selectedSort.value === 'old') {
     result.sort((a, b) => a.id - b.id)
   } else if (selectedSort.value === 'atoz') {
-    result.sort((a, b) => a.nameClass.localeCompare(b.nameClass))
+    result.sort((a, b) => a.nameClass.localeCompare(b.nameClass, 'vi'))
   } else if (selectedSort.value === 'quantity') {
     result.sort((a, b) => a.quantity - b.quantity)
   } else if (selectedSort.value === 'quantityreserved') {
@@ -369,32 +425,58 @@ const isOpenEditClass = ref(false)
 const isOpenPopupConfirm = ref(false)
 const nameClass = ref('')
 const nameClassBefore = ref('')
+const deletingClassName = ref('')
 const selectedClassId = ref<number | null>(null)
 
-const handleCreateClass = () => {
-  if (nameClass.value.trim()) {
-    listClasses.value.unshift({
-      id: Date.now(),
-      nameClass: nameClass.value.trim(),
-      quantity: 0,
-      createdAt: new Date().toISOString().split('T')[0] || '',
-      codeJoin: Math.floor(100000 + Math.random() * 900000).toString(),
-    })
+const openCreateModal = () => {
+  nameClass.value = ''
+  isOpen.value = true
+}
+
+const handleCreateClass = async () => {
+  const trimmedName = nameClass.value.trim()
+  if (!trimmedName) {
+    showToast('warning', 'Thiếu thông tin', 'Vui lòng nhập tên lớp học!')
+    return
+  }
+  if (isSubmitting.value) return
+
+  isSubmitting.value = true
+  try {
+    const created = await createClassApi(trimmedName)
+    listClasses.value.unshift(mapDtoToClass(created))
     nameClass.value = ''
     isOpen.value = false
+    showToast('success', 'Thành công', `Đã tạo lớp học "${created.name}" (Mã: ${created.join_code})`)
+  } catch (error: any) {
+    showToast('error', 'Tạo lớp thất bại', error.message || 'Không thể tạo lớp học')
+  } finally {
+    isSubmitting.value = false
   }
 }
 
 const deleteClass = (id: number) => {
   selectedClassId.value = id
-  nameClass.value = listClasses.value.find((item) => item.id === id)?.nameClass || ''
+  deletingClassName.value = listClasses.value.find((item) => item.id === id)?.nameClass || ''
   isOpenPopupConfirm.value = true
 }
 
-const handleConfirmDelete = () => {
-  if (selectedClassId.value) {
-    listClasses.value = listClasses.value.filter((item) => item.id !== selectedClassId.value)
+const handleConfirmDelete = async () => {
+  if (!selectedClassId.value || isSubmitting.value) return
+
+  const targetId = selectedClassId.value
+  const targetName = deletingClassName.value
+  isSubmitting.value = true
+  try {
+    await deleteClassApi(targetId)
+    listClasses.value = listClasses.value.filter((item) => item.id !== targetId)
     selectedClassId.value = null
+    deletingClassName.value = ''
+    showToast('success', 'Đã xóa', `Đã xóa lớp học "${targetName}"`)
+  } catch (error: any) {
+    showToast('error', 'Xóa thất bại', error.message || 'Không thể xóa lớp học')
+  } finally {
+    isSubmitting.value = false
   }
 }
 
@@ -404,14 +486,29 @@ const editClass = (id: number) => {
   isOpenEditClass.value = true
 }
 
-const handleSaveEdit = () => {
-  if (selectedClassId.value && nameClassBefore.value.trim()) {
-    const target = listClasses.value.find((item) => item.id === selectedClassId.value)
-    if (target) {
-      target.nameClass = nameClassBefore.value.trim()
+const handleSaveEdit = async () => {
+  const trimmedName = nameClassBefore.value.trim()
+  if (!trimmedName) {
+    showToast('warning', 'Thiếu thông tin', 'Tên lớp học không được để trống!')
+    return
+  }
+  if (!selectedClassId.value || isSubmitting.value) return
+
+  const targetId = selectedClassId.value
+  isSubmitting.value = true
+  try {
+    const updated = await updateClassApi(targetId, trimmedName)
+    const idx = listClasses.value.findIndex((item) => item.id === targetId)
+    if (idx !== -1) {
+      listClasses.value[idx] = mapDtoToClass(updated)
     }
     selectedClassId.value = null
     isOpenEditClass.value = false
+    showToast('success', 'Đã cập nhật', `Đã đổi tên lớp thành "${updated.name}"`)
+  } catch (error: any) {
+    showToast('error', 'Cập nhật thất bại', error.message || 'Không thể cập nhật tên lớp')
+  } finally {
+    isSubmitting.value = false
   }
 }
 </script>

@@ -11,12 +11,18 @@
         <!--header-->
         <div class="py-3.5 px-4 sm:py-4 sm:px-6 border-b border-gray-200 relative shrink-0">
           <div class="flex gap-3 sm:gap-4 items-center pr-8">
-            <div class="h-9 w-9 sm:h-10 sm:w-10 flex items-center justify-center rounded-xl bg-secondary shrink-0">
+            <div
+              class="h-9 w-9 sm:h-10 sm:w-10 flex items-center justify-center rounded-xl bg-secondary shrink-0"
+            >
               <Icon :name="icon" color="white" size="22"></Icon>
             </div>
             <div class="min-w-0">
-              <span class="text-lg sm:text-xl font-bold sm:font-semibold text-black block truncate">{{ title }}</span>
-              <p v-if="desc" class="text-xs sm:text-sm text-gray-500 truncate">
+              <span
+                class="text-lg sm:text-xl font-bold sm:font-semibold text-black block truncate"
+                :title="title"
+                >{{ title }}</span
+              >
+              <p v-if="desc" class="text-xs sm:text-sm text-gray-500 truncate" :title="desc">
                 {{ desc }}
               </p>
             </div>
@@ -26,13 +32,15 @@
             name="x"
             size="22"
             class="absolute top-4 right-3 sm:top-5 sm:right-4 cursor-pointer text-gray-400 hover:text-gray-700 transition-colors"
-            @click="isOpen = false"
+            @click="handleCancel"
           ></Icon>
         </div>
         <!--body-->
         <slot name="custom-body">
           <div class="px-4 py-6 sm:px-6 sm:py-10">
-            <span class="text-xs uppercase font-semibold tracking-[1px] block mb-2">{{ labelInput }}</span>
+            <span class="text-xs uppercase font-semibold tracking-[1px] block mb-2">{{
+              labelInput
+            }}</span>
 
             <Input
               :placeholder="placeholder"
@@ -42,14 +50,25 @@
           </div>
         </slot>
         <!--footer-->
-        <div class="p-3.5 sm:p-6 flex flex-col-reverse sm:flex-row gap-2.5 sm:gap-3 justify-end bg-primary/5 border-t border-gray-200 shrink-0">
+        <div
+          class="p-3.5 sm:p-4 flex flex-col-reverse sm:flex-row gap-2.5 sm:gap-3 justify-end bg-primary/5 border-t border-gray-200 shrink-0"
+        >
           <slot name="custom-footer">
-            <Button variant="secondary" class="w-full sm:w-auto" @click="handleCancel" :icon="btnCancelIcon">{{
-              btnCancelText
-            }}</Button>
-            <Button variant="primary" class="w-full sm:w-auto" @click="handleAccept" :icon="btnAcceptIcon" size="18">{{
-              btnAcceptText
-            }}</Button>
+            <Button
+              variant="secondary"
+              class="w-full sm:w-auto cursor-pointer"
+              @click="handleCancel"
+              :icon="btnCancelIcon"
+              >{{ btnCancelText }}</Button
+            >
+            <Button
+              variant="primary"
+              class="w-full sm:w-auto cursor-pointer"
+              @click="handleAccept"
+              :icon="btnAcceptIcon"
+              size="18"
+              >{{ btnAcceptText }}</Button
+            >
           </slot>
         </div>
       </div>

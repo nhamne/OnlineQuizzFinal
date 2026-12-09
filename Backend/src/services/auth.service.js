@@ -1,70 +1,591 @@
 // Controller chỉ lo giao tiếp HTTP, Service chỉ lo xử lý dữ liệu.
 
-// gọi đến class PrismaClient trong thư viện prisma để tương tác với database ( thêm, sửa, xóa, tìm kiếm)
-const { PrismaClient } = require("@prisma/client");
-
-// gọi đến thư viện bcrypt để mã hóa mật khẩu ( hash )
+const prisma = require("../config/db");
 const bcrypt = require("bcrypt");
-
-// gọi đến thư viện jsonwebtoken để tạo và xác thực token khi người dùng đăng nhập
+const crypto = require("crypto");
 const jwt = require("jsonwebtoken");
+const { generateSecret, generateURI, verifySync } = require("otplib");
+const QRCode = require("qrcode");
 const ApiError = require("../helpers/apiError");
+const {
+  validateStrongAdminPassword,
+  validatePasswordByRole,
+} = require("../helpers/passwordPolicy");
+const {
+  buildUserSecurityMeta,
+  assertPasswordNotReused,
+  recordPasswordHistoryTx,
+} = require("../helpers/passwordHistory");
 
-// khởi tạo đối tượng prisma để tương tác với database
-const prisma = new PrismaClient();
-// biến này giống như 1 "con dấu", khi người dùng đăng nhập thành công, bạn cấp cho họ 1 cái token ( kèm "đánh dấu" cái token đó để chứng minh token này do chính server của bạn cấp )
-const jwt_secret = process.env.JWT_SECRET || "123123";
+const { JWT_SECRET, JWT_REFRESH_SECRET, REQUIRE_ADMIN_2FA } = require("../config/security");
+
+const jwt_secret = JWT_SECRET;
+const jwt_refresh_secret = JWT_REFRESH_SECRET;
+
+// In-memory OTP store: email -> { otpHash, expiresAt, attempts }
+const passwordResetOtpStore = new Map();
+const OTP_TTL_MS = 10 * 60 * 1000; // 10 phút
+const MAX_OTP_ATTEMPTS = 5;
+
+const generateAccessToken = (user) => {
+  return jwt.sign({ userID: user.id, role: user.role }, jwt_secret, {
+    expiresIn: "15m",
+  });
+};
+
+const generateRefreshToken = (user, rememberMe = false) => {
+  return jwt.sign({ userID: user.id, role: user.role }, jwt_refresh_secret, {
+    expiresIn: rememberMe ? "30d" : "1d",
+  });
+};
 
 const register = async (userData) => {
-  const { fullName, email, password, role } = userData;
+  const fullName = typeof userData?.fullName === "string" ? userData.fullName.trim() : "";
+  const email = typeof userData?.email === "string" ? userData.email.trim().toLowerCase() : "";
+  const password = typeof userData?.password === "string" ? userData.password : "";
+  const role = userData?.role === "teacher" ? "teacher" : "student";
+
+  if (!fullName || !email || !password) {
+    throw new ApiError(400, "Vui lòng nhập đầy đủ họ tên, email và mật khẩu");
+  }
+  validatePasswordByRole(password, role);
 
   const existingUser = await prisma.users.findUnique({ where: { email } });
   if (existingUser) throw new ApiError(400, "Email đã được sử dụng");
 
-  // trim(): loại bỏ khoảng trắng ở đầu và cuối chuỗi
-  // split(): tách chuỗi
-  // /\s+/ : ký hiệu đại diện cho 1 hoặc nhiều dấu cách
-  const namePart = fullName.trim().split(/\s+/);
-  // hàm pop(): cắt lấy phần tử cuối cùng của mảng
-  const first_name = namePart.pop();
-  // nối các phần tử còn lại thành 1 chuỗi duy nhất cách nhau bởi dấu cách
-  // xử lý ngoại lệ TH người dùng nhập mỗi 1 từ vào phần fullname
+  const namePart = fullName.split(/\s+/);
+  const first_name = namePart.pop() || "";
   const last_name = namePart.join(" ") || "";
 
-  //mã hóa mật khẩu người dùng nhập vào . số 10 là độ phức tạp của thuật toán mã hóa , số càng lớn thì càng bảo mật nhưng chạy càng chậm
   const hashedPassword = await bcrypt.hash(password, 10);
 
-  // gọi hàm mới tạo 1 bản ghi người dùng vào db và trả về kết quả
   return await prisma.users.create({
     data: {
       email,
       password: hashedPassword,
-      first_name,
-      last_name: last_name || "",
-      role: role,
+      first_name: first_name.slice(0, 50),
+      last_name: last_name.slice(0, 50),
+      role,
+      is_active: true,
     },
   });
 };
 
-const login = async (email, password) => {
-  // gọi prisma vào db bảng Users tìm xem đã tồn tại mail này chưa , kết quả tìm được sẽ gán vào biến user
-  // nếu có tồn tại thì user lúc này là 1 obj chứ toàn bộ thông tin của người dùng nằm trong db ( bao gồm cả id, email, pass, name....)
-  const user = await prisma.users.findUnique({ where: { email } });
+const login = async (email, password, rememberMe = false) => {
+  const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+  if (!normalizedEmail || !password) {
+    throw new ApiError(400, "Vui lòng nhập đầy đủ email và mật khẩu");
+  }
+
+  const user = await prisma.users.findUnique({ where: { email: normalizedEmail } });
   if (!user) throw new ApiError(400, "Tài khoản không tồn tại");
+  if (user.is_active === false) {
+    throw new ApiError(403, "Tài khoản của bạn đã bị khóa. Vui lòng liên hệ quản trị viên.");
+  }
 
   const isMatch = await bcrypt.compare(password, user.password);
   if (!isMatch) throw new ApiError(400, "Sai mật khẩu");
 
-  // hàm jwt.sign(): gồm 3 tham số
-  // payload: là 1 object chứa các thông tin đóng gói vào token. Mà là obj nên phải tuân thủ theo định dạng key: value (Tên_thuộc_tính: Giá_trị).
-  const token = jwt.sign({ userID: user.id, role: user.role }, jwt_secret, {
-    expiresIn: "1d",
+  // Nếu là Admin hoặc Giáo viên đã bật 2FA -> yêu cầu bước xác thực mã TOTP 6 số trước khi cấp phiên đăng nhập
+  if (
+    (user.role === "admin" || user.role === "teacher") &&
+    user.two_factor_enabled &&
+    user.two_factor_secret
+  ) {
+    const tempToken = jwt.sign(
+      {
+        userID: user.id,
+        role: user.role,
+        purpose: "login_2fa",
+        rememberMe: Boolean(rememberMe),
+      },
+      jwt_secret,
+      { expiresIn: "5m" },
+    );
+    return {
+      requires2FA: true,
+      tempToken,
+      user: {
+        id: user.id,
+        email: user.email,
+        role: user.role,
+      },
+    };
+  }
+
+  const accessToken = generateAccessToken(user);
+  const refreshToken = generateRefreshToken(user, rememberMe);
+
+  await prisma.users.update({
+    where: { id: user.id },
+    data: { refresh_token: refreshToken },
   });
 
-  // trả về token : duy trì trạng thái đăng nhập
-  // user : dùng để vẽ giao diện UI và phân quyền truy c
-  // thật ra id và role đã được giấu bên trong token, những việc giải mã token này ở FE khá rườm rà nên BE gửi luôn cả id và role để FE lấy dùng cho tiện
-  return { token, user: { id: user.id, email: user.email, role: user.role } };
+  return {
+    requires2FA: false,
+    accessToken,
+    refreshToken,
+    user: {
+      id: user.id,
+      email: user.email,
+      role: user.role,
+      first_name: user.first_name || "",
+      last_name: user.last_name || "",
+      avatar_url: user.avatar_url || null,
+      cover_url: user.cover_url || null,
+      ...buildUserSecurityMeta(user),
+    },
+  };
 };
 
-module.exports = { register, login };
+const verifyAdminLogin2FA = async (tempToken, code) => {
+  const cleanCode = String(code || "").replace(/\s+/g, "");
+  if (!tempToken || !/^\d{6}$/.test(cleanCode)) {
+    throw new ApiError(400, "Vui lòng nhập đủ mã xác thực 6 chữ số");
+  }
+
+  let decoded;
+  try {
+    decoded = jwt.verify(tempToken, jwt_secret);
+  } catch {
+    throw new ApiError(401, "Phiên xác thực 2FA đã hết hạn, vui lòng đăng nhập lại");
+  }
+
+  if (
+    (decoded?.purpose !== "login_2fa" && decoded?.purpose !== "admin_2fa") ||
+    (decoded?.role !== "admin" && decoded?.role !== "teacher")
+  ) {
+    throw new ApiError(403, "Token xác thực 2FA không hợp lệ");
+  }
+
+  const user = await prisma.users.findUnique({ where: { id: decoded.userID } });
+  if (
+    !user ||
+    (user.role !== "admin" && user.role !== "teacher") ||
+    !user.two_factor_enabled ||
+    !user.two_factor_secret
+  ) {
+    throw new ApiError(403, "Tài khoản chưa kích hoạt 2FA");
+  }
+  if (user.is_active === false) {
+    throw new ApiError(403, "Tài khoản đã bị khóa");
+  }
+
+  const verification = verifySync({
+    token: cleanCode,
+    secret: user.two_factor_secret,
+  });
+  if (!verification?.valid) {
+    throw new ApiError(400, "Mã xác thực 2FA không chính xác hoặc đã hết hạn");
+  }
+
+  const rememberMe = Boolean(decoded.rememberMe);
+  const accessToken = generateAccessToken(user);
+  const refreshToken = generateRefreshToken(user, rememberMe);
+
+  await prisma.users.update({
+    where: { id: user.id },
+    data: { refresh_token: refreshToken },
+  });
+
+  return {
+    accessToken,
+    refreshToken,
+    rememberMe,
+    user: {
+      id: user.id,
+      email: user.email,
+      role: user.role,
+      first_name: user.first_name || "",
+      last_name: user.last_name || "",
+      avatar_url: user.avatar_url || null,
+      cover_url: user.cover_url || null,
+      ...buildUserSecurityMeta(user),
+    },
+  };
+};
+
+const assert2FAEligible = (user) => {
+  if (!user || (user.role !== "admin" && user.role !== "teacher")) {
+    throw new ApiError(403, "Tính năng 2FA chỉ hỗ trợ cho tài khoản Quản trị viên và Giáo viên");
+  }
+};
+
+const getAdmin2FAStatus = async (userId) => {
+  const user = await prisma.users.findUnique({
+    where: { id: Number(userId) },
+    select: { id: true, email: true, role: true, two_factor_enabled: true },
+  });
+  assert2FAEligible(user);
+  return {
+    enabled: Boolean(user.two_factor_enabled),
+    email: user.email,
+    role: user.role,
+  };
+};
+
+const setupAdmin2FA = async (userId) => {
+  const user = await prisma.users.findUnique({ where: { id: Number(userId) } });
+  assert2FAEligible(user);
+
+  const secret = generateSecret();
+  const issuer = user.role === "admin" ? "OnlineQuizz Admin" : "OnlineQuizz";
+  const otpauthUri = generateURI({
+    issuer,
+    label: user.email,
+    secret,
+  });
+  const qrCodeDataUrl = await QRCode.toDataURL(otpauthUri, { width: 220, margin: 1 });
+
+  await prisma.users.update({
+    where: { id: user.id },
+    data: { two_factor_secret: secret },
+  });
+
+  return {
+    secret,
+    qrCodeDataUrl,
+    enabled: Boolean(user.two_factor_enabled),
+  };
+};
+
+const enableAdmin2FA = async (userId, code) => {
+  const cleanCode = String(code || "").replace(/\s+/g, "");
+  if (!/^\d{6}$/.test(cleanCode)) {
+    throw new ApiError(400, "Vui lòng nhập mã xác thực 6 chữ số từ ứng dụng Authenticator");
+  }
+
+  const user = await prisma.users.findUnique({ where: { id: Number(userId) } });
+  assert2FAEligible(user);
+  if (!user.two_factor_secret) {
+    throw new ApiError(400, "Vui lòng tạo mã QR thiết lập 2FA trước");
+  }
+
+  const verification = verifySync({ token: cleanCode, secret: user.two_factor_secret });
+  if (!verification?.valid) {
+    throw new ApiError(400, "Mã 6 chữ số không chính xác. Vui lòng kiểm tra lại Google Authenticator.");
+  }
+
+  await prisma.users.update({
+    where: { id: user.id },
+    data: { two_factor_enabled: true },
+  });
+
+  return { enabled: true, email: user.email, role: user.role };
+};
+
+const disableAdmin2FA = async (userId, currentPassword, code) => {
+  const user = await prisma.users.findUnique({ where: { id: Number(userId) } });
+  assert2FAEligible(user);
+  if (REQUIRE_ADMIN_2FA && user.role === "admin") {
+    throw new ApiError(
+      403,
+      "Chính sách bảo mật đang bắt buộc bật 2FA cho tài khoản Quản trị viên.",
+    );
+  }
+  if (!currentPassword) {
+    throw new ApiError(400, "Vui lòng nhập mật khẩu hiện tại để xác nhận tắt 2FA");
+  }
+  const passOk = await bcrypt.compare(String(currentPassword), user.password);
+  if (!passOk) {
+    throw new ApiError(400, "Mật khẩu hiện tại không chính xác");
+  }
+  if (user.two_factor_enabled && user.two_factor_secret) {
+    const cleanCode = String(code || "").replace(/\s+/g, "");
+    if (!/^\d{6}$/.test(cleanCode)) {
+      throw new ApiError(400, "Vui lòng nhập mã 6 chữ số từ Authenticator để tắt 2FA");
+    }
+    const verification = verifySync({ token: cleanCode, secret: user.two_factor_secret });
+    if (!verification?.valid) {
+      throw new ApiError(400, "Mã xác thực 2FA không chính xác");
+    }
+  }
+
+  await prisma.users.update({
+    where: { id: user.id },
+    data: { two_factor_enabled: false, two_factor_secret: null },
+  });
+
+  return { enabled: false, email: user.email, role: user.role };
+};
+
+const refresh = async (refreshToken) => {
+  if (!refreshToken) {
+    throw new ApiError(401, "Thiếu refresh token");
+  }
+
+  let decoded;
+  try {
+    decoded = jwt.verify(refreshToken, jwt_refresh_secret);
+  } catch {
+    throw new ApiError(403, "Refresh token không hợp lệ hoặc đã hết hạn");
+  }
+
+  const user = await prisma.users.findUnique({ where: { id: decoded.userID } });
+  if (!user || user.refresh_token !== refreshToken || user.is_active === false) {
+    throw new ApiError(403, "Refresh token đã bị thu hồi hoặc tài khoản bị khóa");
+  }
+
+  const accessToken = generateAccessToken(user);
+  return {
+    accessToken,
+    user: {
+      id: user.id,
+      email: user.email,
+      role: user.role,
+      first_name: user.first_name || "",
+      last_name: user.last_name || "",
+      avatar_url: user.avatar_url || null,
+      cover_url: user.cover_url || null,
+      ...buildUserSecurityMeta(user),
+    },
+  };
+};
+
+const logout = async (refreshToken) => {
+  if (!refreshToken) return;
+  await prisma.users.updateMany({
+    where: { refresh_token: refreshToken },
+    data: { refresh_token: null },
+  });
+};
+
+const googleLogin = async ({ accessToken, idToken, role, rememberMe = true }) => {
+  const requestedRole = role === "teacher" ? "teacher" : "student";
+  let profile = null;
+
+  if (accessToken) {
+    const res = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!res.ok) {
+      throw new ApiError(401, "Token Google không hợp lệ hoặc đã hết hạn");
+    }
+    profile = await res.json();
+  } else if (idToken) {
+    const res = await fetch(
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`,
+    );
+    if (!res.ok) {
+      throw new ApiError(401, "Google ID Token không hợp lệ hoặc đã hết hạn");
+    }
+    profile = await res.json();
+    if (
+      process.env.GOOGLE_CLIENT_ID &&
+      profile.aud !== process.env.GOOGLE_CLIENT_ID
+    ) {
+      throw new ApiError(401, "Google Client ID không khớp");
+    }
+  } else {
+    throw new ApiError(400, "Thiếu thông tin xác thực từ Google");
+  }
+
+  const email =
+    typeof profile?.email === "string" ? profile.email.trim().toLowerCase() : "";
+  if (!email) {
+    throw new ApiError(400, "Không lấy được email từ tài khoản Google");
+  }
+  if (profile.email_verified === false || profile.email_verified === "false") {
+    throw new ApiError(400, "Email Google chưa được xác minh");
+  }
+
+  let user = await prisma.users.findUnique({ where: { email } });
+
+  if (user) {
+    if (user.is_active === false) {
+      throw new ApiError(
+        403,
+        "Tài khoản của bạn đã bị khóa. Vui lòng liên hệ quản trị viên.",
+      );
+    }
+    if (user.role !== requestedRole) {
+      const roleName =
+        user.role === "teacher"
+          ? "Giáo viên"
+          : user.role === "admin"
+            ? "Quản trị viên"
+            : "Học sinh";
+      throw new ApiError(
+        400,
+        `Tài khoản này là của ${roleName}. Vui lòng chuyển đúng tab đăng nhập.`,
+      );
+    }
+  } else {
+    const fullName =
+      typeof profile.name === "string" && profile.name.trim()
+        ? profile.name.trim()
+        : email.split("@")[0];
+    const parts = fullName.split(/\s+/);
+    const first_name = (profile.given_name || parts.pop() || "").slice(0, 50);
+    const last_name = (profile.family_name || parts.join(" ") || "").slice(0, 50);
+    const randomPass = crypto.randomBytes(24).toString("hex");
+    const hashedPassword = await bcrypt.hash(randomPass, 10);
+
+    user = await prisma.users.create({
+      data: {
+        email,
+        password: hashedPassword,
+        first_name,
+        last_name,
+        role: requestedRole,
+        is_active: true,
+        avatar_url:
+          typeof profile.picture === "string" && profile.picture.trim()
+            ? profile.picture.trim().slice(0, 255)
+            : null,
+      },
+    });
+  }
+
+  // Nếu là Admin hoặc Giáo viên đã bật 2FA -> yêu cầu bước xác thực mã TOTP 6 số giống đăng nhập thường
+  if (
+    (user.role === "admin" || user.role === "teacher") &&
+    user.two_factor_enabled &&
+    user.two_factor_secret
+  ) {
+    const tempToken = jwt.sign(
+      {
+        userID: user.id,
+        role: user.role,
+        purpose: "login_2fa",
+        rememberMe: Boolean(rememberMe),
+      },
+      jwt_secret,
+      { expiresIn: "5m" },
+    );
+    return {
+      requires2FA: true,
+      tempToken,
+      user: {
+        id: user.id,
+        email: user.email,
+        role: user.role,
+      },
+    };
+  }
+
+  const jwtAccessToken = generateAccessToken(user);
+  const jwtRefreshToken = generateRefreshToken(user, Boolean(rememberMe));
+
+  await prisma.users.update({
+    where: { id: user.id },
+    data: { refresh_token: jwtRefreshToken },
+  });
+
+  return {
+    requires2FA: false,
+    accessToken: jwtAccessToken,
+    refreshToken: jwtRefreshToken,
+    user: {
+      id: user.id,
+      email: user.email,
+      role: user.role,
+      first_name: user.first_name || "",
+      last_name: user.last_name || "",
+      avatar_url: user.avatar_url || null,
+      cover_url: user.cover_url || null,
+      ...buildUserSecurityMeta(user),
+    },
+  };
+};
+
+const forgotPassword = async (emailInput) => {
+  const email =
+    typeof emailInput === "string" ? emailInput.trim().toLowerCase() : "";
+  if (!email) {
+    throw new ApiError(400, "Vui lòng nhập email của tài khoản");
+  }
+
+  const user = await prisma.users.findUnique({ where: { email } });
+  if (!user) {
+    throw new ApiError(404, "Không tìm thấy tài khoản nào với email này");
+  }
+  if (user.is_active === false) {
+    throw new ApiError(403, "Tài khoản này hiện đang bị khóa");
+  }
+
+  const otp = String(crypto.randomInt(100000, 999999));
+  const otpHash = await bcrypt.hash(otp, 10);
+  passwordResetOtpStore.set(email, {
+    otpHash,
+    expiresAt: Date.now() + OTP_TTL_MS,
+    attempts: 0,
+  });
+
+  console.log(`[OnlineQuizz][ForgotPassword] Email: ${email} | OTP: ${otp} (hết hạn sau 10 phút)`);
+
+  return {
+    message: "Mã xác nhận OTP đã được tạo và gửi đi (hiệu lực 10 phút).",
+    ...(process.env.NODE_ENV !== "production" ? { devOtp: otp } : {}),
+  };
+};
+
+const resetPassword = async (emailInput, otpInput, newPassword) => {
+  const email =
+    typeof emailInput === "string" ? emailInput.trim().toLowerCase() : "";
+  const otp = typeof otpInput === "string" ? otpInput.trim() : "";
+  const password = typeof newPassword === "string" ? newPassword : "";
+
+  if (!email || !otp || !password) {
+    throw new ApiError(400, "Vui lòng nhập đầy đủ email, mã OTP và mật khẩu mới");
+  }
+
+  const record = passwordResetOtpStore.get(email);
+  if (!record) {
+    throw new ApiError(400, "Mã OTP không tồn tại hoặc đã hết hạn. Vui lòng yêu cầu mã mới");
+  }
+  if (Date.now() > record.expiresAt) {
+    passwordResetOtpStore.delete(email);
+    throw new ApiError(400, "Mã OTP đã hết hạn. Vui lòng yêu cầu mã mới");
+  }
+  if (record.attempts >= MAX_OTP_ATTEMPTS) {
+    passwordResetOtpStore.delete(email);
+    throw new ApiError(400, "Bạn đã nhập sai OTP quá nhiều lần. Vui lòng yêu cầu mã mới");
+  }
+
+  const isValidOtp = await bcrypt.compare(otp, record.otpHash);
+  if (!isValidOtp) {
+    record.attempts += 1;
+    throw new ApiError(400, "Mã OTP không chính xác");
+  }
+
+  const user = await prisma.users.findUnique({ where: { email } });
+  if (!user) {
+    passwordResetOtpStore.delete(email);
+    throw new ApiError(404, "Tài khoản không tồn tại");
+  }
+
+  validatePasswordByRole(password, user.role);
+  await assertPasswordNotReused(user, password);
+
+  const hashedPassword = await bcrypt.hash(password, 10);
+  await prisma.$transaction(async (tx) => {
+    await recordPasswordHistoryTx(tx, user.id, user.password);
+    await tx.users.update({
+      where: { id: user.id },
+      data: {
+        password: hashedPassword,
+        password_changed_at: new Date(),
+        refresh_token: null,
+      },
+    });
+  });
+
+  passwordResetOtpStore.delete(email);
+  return { message: "Đặt lại mật khẩu thành công! Vui lòng đăng nhập lại." };
+};
+
+module.exports = {
+  register,
+  login,
+  verifyAdminLogin2FA,
+  getAdmin2FAStatus,
+  setupAdmin2FA,
+  enableAdmin2FA,
+  disableAdmin2FA,
+  googleLogin,
+  refresh,
+  logout,
+  forgotPassword,
+  resetPassword,
+};

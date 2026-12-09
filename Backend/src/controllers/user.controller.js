@@ -1,15 +1,154 @@
-const prisma = require('../config/db');
+const userService = require("../services/user.service");
+const authService = require("../services/auth.service");
+const { writeAuditLog } = require("../services/auditLog.service");
+const ApiError = require("../helpers/apiError");
 
-const getAllUsers = async (req, res) => {
-    try {
-        const users = await prisma.users.findMany();
-        res.json(users);
-    } catch (error) {
-        console.error("Lỗi khi lấy danh sách user:", error);
-        res.status(500).json({ error: "Lỗi Server" });
-    }
+const handleControllerError = (res, error) => {
+  if (error instanceof ApiError) {
+    return res
+      .status(error.statusCode)
+      .json({ success: false, message: error.message });
+  }
+  console.error("Lỗi hệ thống:", error);
+  return res.status(500).json({ success: false, message: "Lỗi hệ thống" });
+};
+
+const getProfile = async (req, res) => {
+  try {
+    const data = await userService.getProfile(req.user.userID);
+    res.status(200).json({ success: true, data });
+  } catch (error) {
+    handleControllerError(res, error);
+  }
+};
+
+const updateProfile = async (req, res) => {
+  try {
+    const data = await userService.updateProfile(req.user.userID, req.body);
+    res.status(200).json({
+      success: true,
+      message: "Cập nhật thông tin cá nhân thành công!",
+      data,
+    });
+  } catch (error) {
+    handleControllerError(res, error);
+  }
+};
+
+const changePassword = async (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body;
+    const result = await userService.changePassword(
+      req.user.userID,
+      currentPassword,
+      newPassword,
+    );
+    writeAuditLog({
+      userId: req.user.userID,
+      actorEmail: result.email || null,
+      actorRole: result.role || req.user.role || null,
+      action: "password_changed",
+      resource: "user:password",
+      status: "success",
+      req,
+      detail: "Người dùng tự thay đổi mật khẩu tài khoản",
+    });
+    res.status(200).json({ success: true, message: result.message });
+  } catch (error) {
+    handleControllerError(res, error);
+  }
+};
+
+const updateMedia = async (req, res) => {
+  try {
+    const { type, imageData } = req.body || {};
+    const data = await userService.updateUserMedia(req.user.userID, type, imageData);
+    const label = type === "cover" ? "ảnh bìa" : "ảnh đại diện";
+    res.status(200).json({
+      success: true,
+      message: imageData ? `Cập nhật ${label} thành công!` : `Đã xóa ${label}!`,
+      data,
+    });
+  } catch (error) {
+    handleControllerError(res, error);
+  }
+};
+
+const getMy2FAStatus = async (req, res) => {
+  try {
+    const data = await authService.getAdmin2FAStatus(req.user.userID);
+    res.status(200).json({ success: true, data });
+  } catch (error) {
+    handleControllerError(res, error);
+  }
+};
+
+const setupMy2FA = async (req, res) => {
+  try {
+    const data = await authService.setupAdmin2FA(req.user.userID);
+    res.status(200).json({ success: true, data });
+  } catch (error) {
+    handleControllerError(res, error);
+  }
+};
+
+const enableMy2FA = async (req, res) => {
+  try {
+    const data = await authService.enableAdmin2FA(req.user.userID, req.body?.code);
+    writeAuditLog({
+      userId: req.user.userID,
+      actorEmail: data.email,
+      actorRole: data.role || req.user.role,
+      action: "admin_2fa_enabled",
+      resource: "security:2fa",
+      status: "success",
+      req,
+      detail: `Đã bật bảo mật 2 lớp (Google Authenticator) cho tài khoản ${data.role || req.user.role}`,
+    });
+    res.status(200).json({
+      success: true,
+      message: "Đã bật xác thực 2 lớp (2FA) thành công!",
+      data,
+    });
+  } catch (error) {
+    handleControllerError(res, error);
+  }
+};
+
+const disableMy2FA = async (req, res) => {
+  try {
+    const data = await authService.disableAdmin2FA(
+      req.user.userID,
+      req.body?.currentPassword,
+      req.body?.code,
+    );
+    writeAuditLog({
+      userId: req.user.userID,
+      actorEmail: data.email,
+      actorRole: data.role || req.user.role,
+      action: "admin_2fa_disabled",
+      resource: "security:2fa",
+      status: "warning",
+      req,
+      detail: `Đã tắt bảo mật 2 lớp (2FA) cho tài khoản ${data.role || req.user.role}`,
+    });
+    res.status(200).json({
+      success: true,
+      message: "Đã tắt xác thực 2 lớp (2FA).",
+      data,
+    });
+  } catch (error) {
+    handleControllerError(res, error);
+  }
 };
 
 module.exports = {
-    getAllUsers
+  getProfile,
+  updateProfile,
+  changePassword,
+  updateMedia,
+  getMy2FAStatus,
+  setupMy2FA,
+  enableMy2FA,
+  disableMy2FA,
 };

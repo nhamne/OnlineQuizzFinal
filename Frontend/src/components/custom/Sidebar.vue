@@ -52,6 +52,7 @@ import Icon from '@/components/custom/Icon.vue'
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/authStore'
+import { logoutApi } from '@/api/auth.api'
 
 const authStore = useAuthStore()
 const route = useRoute()
@@ -74,8 +75,14 @@ const checkActive = (menu: MenuItem) => {
 }
 const isExpanded = ref<boolean>(false)
 
-const handleLogout = () => {
-  authStore.reset()
-  router.push('/auth/login')
+const handleLogout = async () => {
+  try {
+    await logoutApi()
+  } catch {
+    // Vẫn xóa phiên cục bộ nếu server tạm thời không phản hồi
+  } finally {
+    authStore.reset()
+    router.push('/auth/login')
+  }
 }
 </script>

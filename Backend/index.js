@@ -1,15 +1,143 @@
+require("dotenv").config();
+const path = require("path");
 const express = require("express");
-const authRouter = require("./src/routes/auth.route");
-
 const cors = require("cors");
-const app = express();
-app.use(cors());
+const cookieParser = require("cookie-parser");
+const helmet = require("helmet");
+const prisma = require("./src/config/db");
+const { TRUST_PROXY_HOPS } = require("./src/config/security");
+const {
+  globalApiLimiter,
+  wafGuard,
+} = require("./src/middlewares/security.middleware");
+const requestLogger = require("./src/middlewares/requestLogger.middleware");
+const authRouter = require("./src/routes/auth.route");
+const userRouter = require("./src/routes/user.routes");
+const classRouter = require("./src/routes/class.route");
+const questionBankRouter = require("./src/routes/questionBank.route");
+const examRouter = require("./src/routes/exam.route");
+const sessionRouter = require("./src/routes/session.route");
+const teacherRouter = require("./src/routes/teacher.route");
+const studentRouter = require("./src/routes/student.route");
+const adminRouter = require("./src/routes/admin.route");
+const reportRouter = require("./src/routes/report.route");
 
-app.use(express.json());
+const app = express();
+app.set("trust proxy", TRUST_PROXY_HOPS);
+
+const allowedOrigins = (process.env.FRONTEND_URL || "http://localhost:5173")
+  .split(",")
+  .map((o) => o.trim())
+  .filter(Boolean);
+
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: "cross-origin" },
+    hsts: {
+      maxAge: 31536000,
+      includeSubDomains: true,
+      preload: true,
+    },
+    referrerPolicy: { policy: "strict-origin-when-cross-origin" },
+  }),
+);
+
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error("Origin không được phép bởi chính sách CORS"));
+    },
+    credentials: true,
+  }),
+);
+
+// Giới hạn kích thước JSON theo từng route để chống DoS RAM (chỉ nới cho 2 route upload)
+const jsonDefaultParser = express.json({ limit: "1mb" });
+const jsonMediaUploadParser = express.json({ limit: "5mb" });
+const jsonExamFileParser = express.json({ limit: "20mb" });
+
+app.use((req, res, next) => {
+  const normalizedPath = req.path.replace(/\/+$/, "");
+  if (req.method === "POST" && normalizedPath === "/api/exams/parse-file") {
+    return jsonExamFileParser(req, res, next);
+  }
+  if (req.method === "PUT" && normalizedPath === "/api/users/me/media") {
+    return jsonMediaUploadParser(req, res, next);
+  }
+  return jsonDefaultParser(req, res, next);
+});
+app.use(cookieParser());
+app.use(requestLogger);
+app.use("/uploads", express.static(path.join(__dirname, "uploads")));
+
+// Healthcheck endpoint cho Render / UptimeRobot / Cloudflare Monitoring (không lộ stack trace)
+app.get("/api/health", async (req, res) => {
+  const basePayload = {
+    uptime: Math.floor(process.uptime()),
+    timestamp: new Date().toISOString(),
+  };
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    return res.status(200).json({
+      status: "ok",
+      db: "connected",
+      ...basePayload,
+    });
+  } catch {
+    return res.status(503).json({
+      status: "error",
+      db: "disconnected",
+      ...basePayload,
+    });
+  }
+});
+
+// Bảo vệ toàn bộ /api bằng Rate Limiter & Application WAF
+app.use("/api", globalApiLimiter, wafGuard);
 
 app.use("/api/auth", authRouter);
+app.use("/api/users", userRouter);
+app.use("/api/classes", classRouter);
+app.use("/api/question-bank", questionBankRouter);
+app.use("/api/exams", examRouter);
+app.use("/api/sessions", sessionRouter);
+app.use("/api/teacher", teacherRouter);
+app.use("/api/student", studentRouter);
+app.use("/api/admin", adminRouter);
+app.use("/api/reports", reportRouter);
 
-const PORT = 3000;
+// Xử lý lỗi chung từ middleware (PayloadTooLarge 413, JSON sai cú pháp, CORS...)
+app.use((err, req, res, next) => {
+  if (!err) return next();
+  if (err.type === "entity.too.large" || err.status === 413) {
+    return res.status(413).json({
+      success: false,
+      message: "Dữ liệu gửi lên vượt quá giới hạn dung lượng cho phép.",
+    });
+  }
+  if (err.type === "entity.parse.failed" || err.status === 400) {
+    return res.status(400).json({
+      success: false,
+      message: "Dữ liệu JSON không hợp lệ.",
+    });
+  }
+  if (err.message && err.message.includes("CORS")) {
+    return res.status(403).json({
+      success: false,
+      message: err.message,
+    });
+  }
+  console.error("Unhandled middleware error:", err.message);
+  return res.status(500).json({
+    success: false,
+    message: "Lỗi hệ thống",
+  });
+});
+
+const PORT = Number(process.env.PORT) || 3000;
 app.listen(PORT, () => {
   console.log(`Server is running on port ${PORT}`);
 });

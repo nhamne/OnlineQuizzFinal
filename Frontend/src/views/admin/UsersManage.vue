@@ -1,28 +1,40 @@
 <template>
-  <div class="w-full h-full pb-8">
+  <div class="w-full h-full flex flex-col gap-4 sm:gap-5 pb-8 sm:pb-10">
+    <Teleport to="body">
+      <ToastMessage
+        v-model="toastState.isOpen"
+        :type="toastState.type"
+        :label="toastState.label"
+        :content="toastState.content"
+        class="!fixed !top-5 !right-5 !z-[70]"
+      />
+    </Teleport>
+
     <!-- Header -->
-    <div class="w-full flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-      <div>
-        <h1 class="text-xl sm:text-2xl lg:text-3xl font-bold text-primary-bg">Quản lý người dùng</h1>
-        <p class="text-xs sm:text-sm text-gray-500 mt-0.5">Danh sách và phân quyền tài khoản hệ thống ({{ filteredUsers.length }}/{{ listUser.length }})</p>
+    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+      <div class="flex items-center gap-2">
+        <span class="text-xl sm:text-2xl font-bold text-primary-bg">Quản lý người dùng</span>
+        <span class="text-sm sm:text-base font-medium text-gray-500">
+          ({{ filteredUsers.length }}/{{ listUser.length }})
+        </span>
       </div>
     </div>
 
-    <!-- Toolbar: Search & Filters -->
-    <div class="mt-4 sm:mt-5 w-full flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 sm:gap-3">
-      <!-- Row 1 trên mobile: Tìm kiếm + Export + Reload -->
+    <!-- Toolbar -->
+    <div class="w-full flex flex-col lg:flex-row items-stretch lg:items-center gap-2.5 sm:gap-3">
       <div class="flex items-center gap-2 flex-1 min-w-0">
-        <Search v-model="searchQuery" class="flex-1 min-w-0" placeholder="Tìm kiếm tên, email..." />
+        <Search v-model="searchQuery" placeholder="Tìm kiếm tên, email..." class="flex-1 min-w-0" />
         <Button
           variant="secondary"
-          custom-class="w-[42px] h-[42px] p-0 shrink-0 mt-2 flex items-center justify-center text-gray-600 sm:hidden"
-          title="Export file"
+          customClass="lg:hidden h-[42px] px-3 shrink-0 mt-2 flex items-center justify-center"
+          title="Xuất CSV"
+          @click="handleExportCsv"
         >
           <Icon name="download" size="18" />
         </Button>
         <Button
           variant="secondary"
-          custom-class="w-[42px] h-[42px] p-0 shrink-0 mt-2 flex items-center justify-center text-gray-600 sm:hidden"
+          customClass="lg:hidden w-[42px] h-[42px] p-0 shrink-0 mt-2 flex items-center justify-center"
           @click="resetFilter"
           title="Tải lại"
         >
@@ -30,131 +42,242 @@
         </Button>
       </div>
 
-      <!-- Row 2 trên mobile: Lọc vai trò + Lọc trạng thái + Buttons trên Desktop -->
       <div class="flex items-center gap-2 shrink-0">
         <DropdownFilter
-          class="flex-1 sm:w-40 lg:w-44 shrink-0 min-w-0"
+          class="flex-1 sm:w-44 lg:w-44 shrink-0 min-w-0"
+          icon="user"
           v-model="selectedRole"
           :list="listRole"
-          icon="filter"
         />
-
         <DropdownFilter
-          class="flex-1 sm:w-40 lg:w-44 shrink-0 min-w-0"
+          class="flex-1 sm:w-44 lg:w-44 shrink-0 min-w-0"
+          icon="check-circle"
           v-model="selectedStatus"
           :list="listStatus"
-          icon="slider"
         />
-
         <Button
           variant="secondary"
           icon="download"
-          custom-class="hidden sm:flex h-[42px] mt-2 font-medium text-gray-600 shrink-0"
+          customClass="hidden lg:flex h-[42px] px-4 mt-2 shrink-0 whitespace-nowrap"
+          @click="handleExportCsv"
         >
-          Export File
+          Export CSV
         </Button>
-
         <Button
           variant="secondary"
-          custom-class="hidden sm:flex w-[42px] h-[42px] p-0 shrink-0 mt-2 items-center justify-center text-gray-600"
+          customClass="hidden lg:flex w-[42px] h-[42px] p-0 shrink-0 mt-2 items-center justify-center"
           @click="resetFilter"
           title="Tải lại"
         >
-          <Icon name="reload" size="18" />
+          <Icon name="reload" size="20" />
         </Button>
       </div>
     </div>
 
-    <!-- Confirm Popup -->
+    <!-- Table -->
+    <div v-if="isLoading" class="bg-white rounded-2xl border border-gray-200 p-10 text-center text-sm text-gray-400">
+      Đang tải danh sách người dùng...
+    </div>
+    <div v-else-if="filteredUsers.length === 0" class="bg-white rounded-2xl border border-gray-200 p-10 text-center text-sm text-gray-400">
+      Không tìm thấy người dùng phù hợp
+    </div>
+    <div v-else class="w-full overflow-x-auto bg-white rounded-2xl shadow-sm border border-gray-200">
+      <Table :listTitle="titletable" :listBody="filteredUsers">
+        <template #role="{ item }">
+          <span
+            class="px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap"
+            :class="
+              item.role === 'teacher'
+                ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+            "
+          >
+            {{ item.role === 'teacher' ? 'Giáo viên' : 'Học sinh' }}
+          </span>
+        </template>
+        <template #status="{ item }">
+          <span
+            class="px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap"
+            :class="
+              item.is_active
+                ? 'bg-green-50 text-green-700 border border-green-200'
+                : 'bg-red-50 text-red-600 border border-red-200'
+            "
+          >
+            {{ item.is_active ? 'Hoạt động' : 'Bị khóa' }}
+          </span>
+        </template>
+        <template #action="{ item }">
+          <div class="flex items-center justify-center gap-1.5">
+            <button
+              type="button"
+              @click="openDetailModal(item as AdminUserDto)"
+              class="p-1.5 rounded-lg text-gray-500 hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer"
+              title="Xem chi tiết"
+            >
+              <Icon name="eye" size="18" />
+            </button>
+            <button
+              type="button"
+              @click="openResetPasswordModal(item as AdminUserDto)"
+              class="p-1.5 rounded-lg text-gray-500 hover:text-amber-600 hover:bg-amber-50 transition-colors cursor-pointer"
+              title="Đặt lại mật khẩu"
+            >
+              <Icon name="key" size="18" />
+            </button>
+            <button
+              type="button"
+              @click="promptToggleStatus(item as AdminUserDto)"
+              class="p-1.5 rounded-lg transition-colors cursor-pointer"
+              :class="
+                item.is_active
+                  ? 'text-gray-500 hover:text-red-600 hover:bg-red-50'
+                  : 'text-emerald-600 hover:bg-emerald-50'
+              "
+              :title="item.is_active ? 'Khóa tài khoản' : 'Mở khóa tài khoản'"
+            >
+              <Icon :name="item.is_active ? 'lock' : 'check-circle'" size="18" />
+            </button>
+          </div>
+        </template>
+      </Table>
+    </div>
+
+    <!-- Confirm Lock / Unlock -->
     <PopupConfirm
       v-model="isOpenPopupConfirm"
       variant="warning"
-      :message="`Bạn có chắc chắn muốn khóa tài khoản ${nameUser}?`"
-      title="Khóa tài khoản"
+      :title="targetUser?.is_active ? 'Khóa tài khoản' : 'Mở khóa tài khoản'"
+      :message="
+        targetUser?.is_active
+          ? `Bạn có chắc chắn muốn khóa tài khoản ${targetUser?.name} (${targetUser?.email})?`
+          : `Bạn có chắc chắn muốn mở khóa tài khoản ${targetUser?.name} (${targetUser?.email})?`
+      "
+      @confirm="confirmToggleStatus"
     />
 
-    <!-- Table Container (Horizontal Scrollable on Mobile) -->
-    <div
-      class="relative w-full mt-4 sm:mt-5 bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden"
+    <!-- Detail User Popup -->
+    <Popup
+      v-model="isDetailModalOpen"
+      title="Thông tin người dùng"
+      width="480px"
+      icon="user-id-card"
+      btnAcceptText="Đóng"
+      @accept="isDetailModalOpen = false"
     >
-      <div class="overflow-x-auto custom-scrollbar">
-        <div class="min-w-[680px] p-2">
-          <Table :listTitle="titletable" :listBody="filteredUsers">
-            <template #role="{ item }">
-              <span
-                :class="
-                  item.role === 'Học sinh'
-                    ? 'inline-flex text-xs font-semibold text-green-700 items-center justify-center px-2.5 py-0.5 border border-green-200 bg-green-50 rounded-full'
-                    : 'inline-flex text-xs font-semibold text-blue-700 items-center justify-center px-2.5 py-0.5 border border-blue-200 bg-blue-50 rounded-full'
-                "
-              >
-                {{ item.role }}
-              </span>
-            </template>
-
-            <template #action="{ item }">
-              <div class="relative inline-block text-left">
-                <button
-                  type="button"
-                  @click.stop="toggleDropdown(item.id)"
-                  class="text-gray-500 hover:text-gray-800 hover:bg-gray-100 rounded-full w-8 h-8 flex items-center justify-center transition-colors mx-auto"
-                >
-                  <Icon name="dots-menu" size="20" />
-                </button>
-
-                <!-- Dropdown Menu -->
-                <div
-                  v-if="currentId === item.id"
-                  class="absolute z-50 mt-1 w-44 py-1.5 shadow-xl right-0 bg-white rounded-xl border border-gray-200"
-                >
-                  <div
-                    @click.stop="handleAction(action.key, item)"
-                    v-for="action in listAction"
-                    :key="action.key"
-                    :class="action.key === 'lock' ? 'text-red-600 hover:bg-red-50' : 'text-gray-700 hover:bg-gray-50'"
-                    class="px-3.5 py-2 transition-colors cursor-pointer flex items-center gap-2.5 text-xs sm:text-sm font-medium"
-                  >
-                    <Icon
-                      :name="action.icon"
-                      size="16"
-                      :class="action.key === 'lock' ? 'text-red-500' : 'text-gray-500'"
-                    ></Icon>
-                    <span>{{ action.name }}</span>
-                  </div>
-                </div>
+      <template #custom-body>
+        <div v-if="detailUser" class="p-5 sm:p-6 space-y-3 text-sm">
+          <div class="flex justify-between py-2 border-b border-gray-100">
+            <span class="text-gray-500">Họ và tên</span>
+            <span class="font-semibold text-gray-900">{{ detailUser.name }}</span>
+          </div>
+          <div class="flex justify-between py-2 border-b border-gray-100">
+            <span class="text-gray-500">Email</span>
+            <span class="font-medium text-gray-800">{{ detailUser.email }}</span>
+          </div>
+          <div class="flex justify-between py-2 border-b border-gray-100">
+            <span class="text-gray-500">Số điện thoại</span>
+            <span class="font-medium text-gray-800">{{ detailUser.phone || 'Chưa cập nhật' }}</span>
+          </div>
+          <div class="flex justify-between py-2 border-b border-gray-100">
+            <span class="text-gray-500">Vai trò</span>
+            <span class="font-semibold text-primary">
+              {{ detailUser.role === 'teacher' ? 'Giáo viên' : 'Học sinh' }}
+            </span>
+          </div>
+          <div class="flex justify-between py-2 border-b border-gray-100">
+            <span class="text-gray-500">Trạng thái</span>
+            <span :class="detailUser.is_active ? 'text-green-600 font-semibold' : 'text-red-600 font-semibold'">
+              {{ detailUser.is_active ? 'Đang hoạt động' : 'Đã bị khóa' }}
+            </span>
+          </div>
+          <div class="flex justify-between py-2 border-b border-gray-100">
+            <span class="text-gray-500">Ngày tham gia</span>
+            <span class="font-medium text-gray-800">{{ detailUser.datejoin || '-' }}</span>
+          </div>
+          <div class="grid grid-cols-2 gap-3 pt-2">
+            <div class="p-3 rounded-xl bg-gray-50 border border-gray-200 text-center">
+              <div class="text-xs text-gray-500">
+                {{ detailUser.role === 'teacher' ? 'Lớp giảng dạy' : 'Lớp tham gia' }}
               </div>
-            </template>
-          </Table>
+              <div class="text-lg font-bold text-gray-900 mt-0.5">{{ detailUser.stats.classesCount }}</div>
+            </div>
+            <div class="p-3 rounded-xl bg-gray-50 border border-gray-200 text-center">
+              <div class="text-xs text-gray-500">
+                {{ detailUser.role === 'teacher' ? 'Đề thi đã tạo' : 'Lượt thi đã làm' }}
+              </div>
+              <div class="text-lg font-bold text-gray-900 mt-0.5">
+                {{ detailUser.role === 'teacher' ? detailUser.stats.examsCount : detailUser.stats.sessionsCount }}
+              </div>
+            </div>
+          </div>
         </div>
-      </div>
+      </template>
+    </Popup>
 
-      <!-- Empty state if search has no results -->
-      <div v-if="filteredUsers.length === 0" class="p-8 text-center text-gray-400">
-        <p class="text-sm font-medium text-gray-600">Không tìm thấy người dùng phù hợp</p>
-        <p class="text-xs text-gray-400 mt-1">Vui lòng thử lại với từ khóa tìm kiếm hoặc bộ lọc khác</p>
-      </div>
-    </div>
+    <!-- Reset Password Popup -->
+    <Popup
+      v-model="isResetModalOpen"
+      title="Đặt lại mật khẩu"
+      :desc="targetUser ? `Tài khoản: ${targetUser.email}` : ''"
+      width="460px"
+      icon="key"
+      btnAcceptText="Xác nhận đặt lại"
+      @accept="confirmResetPassword"
+    >
+      <template #custom-body>
+        <div class="p-5 sm:p-6 space-y-3">
+          <label class="block text-xs font-semibold uppercase tracking-wider text-gray-700">
+            Mật khẩu mới (để trống để tự sinh ngẫu nhiên)
+          </label>
+          <Input
+            v-model="resetPasswordInput"
+            placeholder="Nhập mật khẩu mới tối thiểu 6 ký tự..."
+          />
+        </div>
+      </template>
+    </Popup>
   </div>
 </template>
 
-<script lang="ts" setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
-import Button from '@/components/custom/Button.vue'
-import DropdownFilter from '@/components/custom/DropdownFilter.vue'
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
 import Search from '@/components/custom/Search.vue'
+import DropdownFilter from '@/components/custom/DropdownFilter.vue'
+import Button from '@/components/custom/Button.vue'
 import Icon from '@/components/custom/Icon.vue'
-import PopupConfirm from '@/components/custom/PopupConfirm.vue'
 import Table from '@/components/custom/Table.vue'
+import Popup from '@/components/custom/Popup.vue'
+import PopupConfirm from '@/components/custom/PopupConfirm.vue'
+import Input from '@/components/custom/Input.vue'
+import ToastMessage from '@/components/custom/ToastMessage.vue'
+import {
+  getAdminUsersApi,
+  resetAdminUserPasswordApi,
+  toggleAdminUserStatusApi,
+  type AdminUserDto,
+} from '@/api/admin.api'
 
-const searchQuery = ref<string>('')
-const selectedRole = ref<string>('all')
-const selectedStatus = ref<string>('all')
+const toastState = ref({
+  isOpen: false,
+  type: 'success' as 'info' | 'success' | 'warning' | 'error',
+  label: '',
+  content: '',
+})
 
-const resetFilter = () => {
-  searchQuery.value = ''
-  selectedRole.value = 'all'
-  selectedStatus.value = 'all'
+const showToast = (
+  type: 'info' | 'success' | 'warning' | 'error',
+  label: string,
+  content: string,
+) => {
+  toastState.value = { isOpen: true, type, label, content }
 }
+
+const isLoading = ref(true)
+const searchQuery = ref('')
+const selectedRole = ref('all')
+const selectedStatus = ref('all')
+const listUser = ref<AdminUserDto[]>([])
 
 const listRole = [
   { key: 'all', name: 'Tất cả vai trò' },
@@ -172,107 +295,129 @@ const titletable = ref([
   { title: 'Người dùng', key: 'name' },
   { title: 'Email', key: 'email' },
   { title: 'Vai trò', key: 'role' },
-  {
-    title: 'Ngày tham gia',
-    key: 'datejoin',
-    tdClass: 'text-center text-xs sm:text-sm',
-    thClass: 'text-center',
-  },
-  { title: 'Thao tác', key: 'action', tdClass: 'text-center', thClass: 'text-center' },
+  { title: 'Trạng thái', key: 'status' },
+  { title: 'Ngày tham gia', key: 'datejoin' },
+  { title: 'Thao tác', key: 'action', thClass: 'text-center', tdClass: 'text-center' },
 ])
 
-const listUser = [
-  {
-    id: 1,
-    name: 'Nguyễn Văn A',
-    email: 'emailteacher@gmail.com',
-    role: 'Giáo viên',
-    datejoin: '19/09/2026',
-  },
-  {
-    id: 2,
-    name: 'Nguyễn Văn B',
-    email: 'emailstudent@gmail.com',
-    role: 'Học sinh',
-    datejoin: '20/09/2026',
-  },
-  {
-    id: 3,
-    name: 'Trần Thị C',
-    email: 'tranthic@gmail.com',
-    datejoin: '19/09/2026',
-    role: 'Giáo viên',
-  },
-  {
-    id: 4,
-    name: 'Lê Văn D',
-    email: 'levand@gmail.com',
-    datejoin: '19/09/2026',
-    role: 'Học sinh',
-  },
-  {
-    id: 5,
-    name: 'Phạm Văn E',
-    email: 'phamvane@gmail.com',
-    datejoin: '19/09/2026',
-    role: 'Học sinh',
-  },
-  {
-    id: 6,
-    name: 'Hoàng Thị F',
-    email: 'hoangthif@gmail.com',
-    datejoin: '19/09/2026',
-    role: 'Học sinh',
-  },
-]
+const fetchUsers = async () => {
+  isLoading.value = true
+  try {
+    listUser.value = await getAdminUsersApi()
+  } catch (error: any) {
+    showToast('error', 'Lỗi', error.message || 'Không thể tải danh sách người dùng')
+  } finally {
+    isLoading.value = false
+  }
+}
+
+onMounted(() => {
+  fetchUsers()
+})
 
 const filteredUsers = computed(() => {
-  return listUser.filter((u) => {
-    if (selectedRole.value !== 'all') {
-      const targetRole = selectedRole.value === 'student' ? 'Học sinh' : 'Giáo viên'
-      if (u.role !== targetRole) return false
-    }
-    if (searchQuery.value.trim()) {
-      const q = searchQuery.value.toLowerCase().trim()
-      const matchName = u.name.toLowerCase().includes(q)
-      const matchEmail = u.email.toLowerCase().includes(q)
+  const q = searchQuery.value.trim().toLowerCase()
+  return listUser.value.filter((item) => {
+    if (selectedRole.value !== 'all' && item.role !== selectedRole.value) return false
+    if (selectedStatus.value !== 'all' && item.status !== selectedStatus.value) return false
+    if (q) {
+      const matchName = item.name.toLowerCase().includes(q)
+      const matchEmail = item.email.toLowerCase().includes(q)
       if (!matchName && !matchEmail) return false
     }
     return true
   })
 })
 
-const currentId = ref<number | null>(null)
-const toggleDropdown = (id: number) => {
-  currentId.value = currentId.value === id ? null : id
+const resetFilter = () => {
+  searchQuery.value = ''
+  selectedRole.value = 'all'
+  selectedStatus.value = 'all'
+  fetchUsers()
 }
 
-const listAction = [
-  { key: 'info', name: 'Xem chi tiết', icon: 'eye' },
-  { key: 'reset', name: 'Đặt lại mật khẩu', icon: 'reload' },
-  { key: 'lock', name: 'Khóa tài khoản', icon: 'block' },
-]
+// Actions
+const isOpenPopupConfirm = ref(false)
+const isDetailModalOpen = ref(false)
+const isResetModalOpen = ref(false)
+const targetUser = ref<AdminUserDto | null>(null)
+const detailUser = ref<AdminUserDto | null>(null)
+const resetPasswordInput = ref('')
 
-const isOpenPopupConfirm = ref<boolean>(false)
-const nameUser = ref<string>('')
+const openDetailModal = (item: AdminUserDto) => {
+  detailUser.value = item
+  isDetailModalOpen.value = true
+}
 
-const handleAction = (key: string, item: any) => {
-  currentId.value = null
-  if (key === 'lock') {
-    nameUser.value = item.name
-    isOpenPopupConfirm.value = true
+const openResetPasswordModal = (item: AdminUserDto) => {
+  targetUser.value = item
+  resetPasswordInput.value = ''
+  isResetModalOpen.value = true
+}
+
+const promptToggleStatus = (item: AdminUserDto) => {
+  targetUser.value = item
+  isOpenPopupConfirm.value = true
+}
+
+const confirmToggleStatus = async () => {
+  if (!targetUser.value) return
+  try {
+    const nextActive = !targetUser.value.is_active
+    const updated = await toggleAdminUserStatusApi(targetUser.value.id, nextActive)
+    const idx = listUser.value.findIndex((u) => u.id === updated.id)
+    if (idx !== -1) listUser.value[idx] = updated
+    showToast(
+      'success',
+      'Thành công',
+      nextActive ? `Đã mở khóa tài khoản ${updated.email}` : `Đã khóa tài khoản ${updated.email}`,
+    )
+  } catch (error: any) {
+    showToast('error', 'Thất bại', error.message || 'Không thể cập nhật trạng thái')
   }
 }
 
-const handleClickOutside = () => {
-  currentId.value = null
+const confirmResetPassword = async () => {
+  if (!targetUser.value) return
+  if (resetPasswordInput.value.trim() && resetPasswordInput.value.trim().length < 6) {
+    showToast('warning', 'Mật khẩu quá ngắn', 'Mật khẩu mới phải có ít nhất 6 ký tự!')
+    return
+  }
+  try {
+    const res = await resetAdminUserPasswordApi(
+      targetUser.value.id,
+      resetPasswordInput.value.trim() || undefined,
+    )
+    isResetModalOpen.value = false
+    showToast(
+      'success',
+      'Đã đặt lại mật khẩu',
+      `Mật khẩu mới của ${res.email} là: ${res.newPassword}`,
+    )
+  } catch (error: any) {
+    showToast('error', 'Thất bại', error.message || 'Không thể đặt lại mật khẩu')
+  }
 }
 
-onMounted(() => {
-  document.addEventListener('click', handleClickOutside)
-})
-
-onUnmounted(() => {
-  document.removeEventListener('click', handleClickOutside)
-})
+const handleExportCsv = () => {
+  const headers = ['STT', 'Họ tên', 'Email', 'Vai trò', 'Trạng thái', 'Ngày tham gia']
+  const rows = filteredUsers.value.map((u, idx) => [
+    idx + 1,
+    `"${u.name.replace(/"/g, '""')}"`,
+    `"${u.email}"`,
+    u.role === 'teacher' ? 'Giáo viên' : 'Học sinh',
+    u.is_active ? 'Hoạt động' : 'Bị khóa',
+    u.datejoin || '',
+  ])
+  const csvContent = '\uFEFF' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n')
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `danh-sach-nguoi-dung-${new Date().toISOString().slice(0, 10)}.csv`
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
+}
 </script>

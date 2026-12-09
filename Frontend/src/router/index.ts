@@ -1,4 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { refreshTokenApi } from '@/api/auth.api'
+import { useAuthStore } from '@/stores/authStore'
 
 import TeacherLayout from '@/layouts/TeacherLayout.vue'
 import StudentLayout from '@/layouts/StudentLayout.vue'
@@ -31,6 +33,12 @@ import AdminLogin from '@/views/auth/AdminLogin.vue'
 import AdminLayout from '@/layouts/AdminLayout.vue'
 import DashboardAdmin from '@/views/admin/DashboardAdmin.vue'
 import UsersManage from '@/views/admin/UsersManage.vue'
+import AdminReports from '@/views/admin/AdminReports.vue'
+import AdminAuditLogs from '@/views/admin/AdminAuditLogs.vue'
+import StudentKnowledgeMap from '@/views/student/KnowledgeMap.vue'
+import StudentMyReports from '@/views/student/MyReports.vue'
+import TeacherStudentKnowledgeMap from '@/views/teacher/StudentKnowledgeMap.vue'
+import ExamIntegrityTimeline from '@/views/teacher/ExamIntegrityTimeline.vue'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -47,11 +55,13 @@ const router = createRouter({
         {
           path: 'login',
           name: 'login',
+          meta: { title: 'Đăng nhập' },
           component: Login,
         },
         {
           path: 'register',
           name: 'register',
+          meta: { title: 'Đăng ký' },
           component: Register,
         },
       ],
@@ -59,6 +69,7 @@ const router = createRouter({
     {
       path: '/auth/system-admin/login',
       name: 'admin-login',
+      meta: { title: 'Đăng nhập quản trị' },
       component: AdminLogin,
     },
     {
@@ -130,10 +141,28 @@ const router = createRouter({
           component: SessionFollow,
         },
         {
+          path: 'session-manage/:id/integrity',
+          name: 'teacher-session-integrity',
+          meta: { title: 'Toàn vẹn bài thi' },
+          component: ExamIntegrityTimeline,
+        },
+        {
+          path: 'session-manage/:id/integrity/:participantId',
+          name: 'teacher-participant-integrity',
+          meta: { title: 'Toàn vẹn bài thi' },
+          component: ExamIntegrityTimeline,
+        },
+        {
           path: 'reports',
           name: 'teacher-reports',
           meta: { title: 'Báo cáo thống kê' },
           component: Reports,
+        },
+        {
+          path: 'students/:id/knowledge-map',
+          name: 'teacher-student-knowledge-map',
+          meta: { title: 'Đánh giá năng lực học sinh' },
+          component: TeacherStudentKnowledgeMap,
         },
         {
           path: 'profile',
@@ -180,6 +209,7 @@ const router = createRouter({
         {
           path: 'my-sessions/:id',
           name: 'student-session-prepare',
+          meta: { title: 'Vào ca thi' },
           component: SessionPrepare,
         },
         {
@@ -193,6 +223,18 @@ const router = createRouter({
           name: 'student-result-detail',
           meta: { title: 'Chi tiết bài thi' },
           component: ResultDetail,
+        },
+        {
+          path: 'knowledge-map',
+          name: 'student-knowledge-map',
+          meta: { title: 'Bản đồ năng lực' },
+          component: StudentKnowledgeMap,
+        },
+        {
+          path: 'reports',
+          name: 'student-reports',
+          meta: { title: 'Báo cáo & Phản hồi' },
+          component: StudentMyReports,
         },
         {
           path: 'profile',
@@ -224,64 +266,102 @@ const router = createRouter({
           meta: { title: 'Quản lý người dùng' },
           component: UsersManage,
         },
+        {
+          path: 'reports',
+          name: 'admin-reports',
+          meta: { title: 'Báo cáo hệ thống' },
+          component: AdminReports,
+        },
+        {
+          path: 'audit-logs',
+          name: 'admin-audit-logs',
+          meta: { title: 'Giám sát & Nhật ký bảo mật' },
+          component: AdminAuditLogs,
+        },
+        {
+          path: 'profile',
+          name: 'admin-profile',
+          meta: { title: 'Tài khoản quản trị' },
+          component: Profile,
+        },
       ],
     },
     {
       path: '/student/take-exam/:id',
       name: 'student-take-exam',
+      meta: { title: 'Làm bài thi' },
       component: TakeExam,
     },
   ],
 })
 
-router.beforeEach((to, from, next) => {
-  // lấy thông tin user và token từ localstorage
-  const token = localStorage.getItem('token')
-  const userString = localStorage.getItem('user')
-  // chuyển string thành obj bằng parse
-  const user = userString ? JSON.parse(userString) : null
-  // publicPages: mảng định nghĩa các đường dẫn công khai khoong cần đăng nhập đăng ký
+let hasAttemptedSessionBootstrap = false
+
+router.beforeEach(async (to) => {
+  const authStore = useAuthStore()
   const publicPages = ['/auth/login', '/auth/register', '/auth/system-admin/login']
-  // to : đối tượng chứa thông tin trang đích mà người dùng muốn tới
-  // authRequired: biến cờ boolean
-  // .includes(to.path) : kiểm tra xem đường dẫn đích có nằm trong mảng ngoại lệ không
-  // => nếu đường dẫn đích không nằm trong mảng publicPages thì authRequired = true (buộc phải có token ( đăng nhập ) mới được vào trang đó)
   const authRequired = !publicPages.includes(to.path)
-  // nếu chưa đăng nhập mà vẫn truy cập vào các trang cần đăng nhập -> chuyển hướng về trang login
-  if (authRequired && !token) {
-    if (to.path.startsWith('/admin')) {
-      return next('/auth/system-admin/login')
+
+  let token = authStore.token || localStorage.getItem('token') || sessionStorage.getItem('token')
+  let user = authStore.user
+  if (!user) {
+    const userString = localStorage.getItem('user') || sessionStorage.getItem('user')
+    try {
+      user = userString ? JSON.parse(userString) : null
+    } catch {
+      user = null
     }
-    return next('/auth/login')
   }
-  // nếu đăng nhập rồi mà vẫn cố truy cập lại trang login và register -> chuyển hướng về trang dashboard
+
+  // Nếu mở tab mới mà sessionStorage trống nhưng cookie HttpOnly refreshToken vẫn còn hợp lệ -> tự khôi phục phiên
+  if ((!token || !user) && !hasAttemptedSessionBootstrap) {
+    hasAttemptedSessionBootstrap = true
+    try {
+      const refreshed = await refreshTokenApi()
+      if (refreshed?.token && refreshed?.user) {
+        authStore.setAuth(refreshed.user, refreshed.token, false)
+        token = refreshed.token
+        user = refreshed.user
+      }
+    } catch {
+      // Không có cookie refreshToken hợp lệ -> tiếp tục kiểm tra đăng nhập bình thường
+    }
+  }
+
+  if (authRequired && !token) {
+    return to.path.startsWith('/admin') ? '/auth/system-admin/login' : '/auth/login'
+  }
+
   if (!authRequired && token && user) {
-    if (user.role === 'admin') return next('/admin/dashboard')
-    if (user.role === 'teacher') return next('/teacher/dashboard')
-    if (user.role === 'student') return next('/student/dashboard')
+    if (user.role === 'admin') return '/admin/dashboard'
+    if (user.role === 'teacher') return '/teacher/dashboard'
+    if (user.role === 'student') return '/student/dashboard'
   }
-  // phân quyền
-  // nếu ng dùng muốn truy cập vào các trang cần đăng nhập mới vào được, và đã đăng nhập rồi
+
   if (authRequired && user && user.role) {
     const role = user.role
-     if (to.path.startsWith('/admin') && role !== 'admin') {
-      return next(role === 'teacher' ? '/teacher/dashboard' : '/student/dashboard')
+    if (to.path.startsWith('/admin') && role !== 'admin') {
+      return role === 'teacher' ? '/teacher/dashboard' : '/student/dashboard'
+    }
+    if (
+      role === 'admin' &&
+      user.require2FASetup &&
+      !user.two_factor_enabled &&
+      to.path.startsWith('/admin') &&
+      to.path !== '/admin/profile'
+    ) {
+      return '/admin/profile?tab=security&force2fa=1'
     }
     if (to.path.startsWith('/teacher') && role !== 'teacher') {
-      return next(role === 'admin' ? '/admin/dashboard' : '/student/dashboard')
+      return role === 'admin' ? '/admin/dashboard' : '/student/dashboard'
     }
     if (to.path.startsWith('/student') && role !== 'student') {
-      return next(role === 'admin' ? '/admin/dashboard' : '/teacher/dashboard')
-
+      return role === 'admin' ? '/admin/dashboard' : '/teacher/dashboard'
     }
-   
   }
-  if (to.meta.title) {
-    document.title = `${to.meta.title} | OnlineQuizz`
-  } else {
-    document.title = 'OnlineQuizz'
-  }
-  next()
+
+  document.title = to.meta.title ? `${to.meta.title} | OnlineQuizz` : 'OnlineQuizz'
+  return true
 })
 
 router.afterEach(() => {

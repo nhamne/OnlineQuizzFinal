@@ -1,0 +1,66 @@
+name: Encrypted PostgreSQL Backup
+
+on:
+  schedule:
+    # Chạy tự động hằng ngày lúc 02:00 UTC (09:00 giờ Việt Nam)
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    name: Dump, Compress & Encrypt DB Backup
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Install PostgreSQL client & OpenSSL
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client openssl
+
+      - name: Create encrypted PostgreSQL backup
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${DATABASE_URL:-}" ]; then
+            echo "ERROR: Thiếu GitHub Secret DATABASE_URL"
+            exit 1
+          fi
+          if [ -z "${BACKUP_ENCRYPTION_KEY:-}" ]; then
+            echo "ERROR: Thiếu GitHub Secret BACKUP_ENCRYPTION_KEY"
+            exit 1
+          fi
+
+          mkdir -p /tmp/db-backups
+          TIMESTAMP="$(date -u +"%Y%m%d_%H%M%S")"
+          OUT_FILE="/tmp/db-backups/onlinequizz_${TIMESTAMP}.sql.gz.enc"
+
+          pg_dump --no-owner --no-privileges "$DATABASE_URL" \
+            | gzip -9 \
+            | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:BACKUP_ENCRYPTION_KEY -out "$OUT_FILE"
+
+          if [ ! -s "$OUT_FILE" ]; then
+            echo "ERROR: File backup rỗng sau khi mã hóa"
+            exit 1
+          fi
+
+          echo "BACKUP_FILE=$OUT_FILE" >> "$GITHUB_ENV"
+          echo "BACKUP_NAME=onlinequizz-db-backup-${TIMESTAMP}" >> "$GITHUB_ENV"
+          ls -lh "$OUT_FILE"
+
+      - name: Upload encrypted backup artifact (14-day retention)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.BACKUP_NAME }}
+          path: ${{ env.BACKUP_FILE }}
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Clean up temporary backup file
+        if: always()
+        run: rm -rf /tmp/db-backups

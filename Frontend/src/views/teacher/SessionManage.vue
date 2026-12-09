@@ -1,5 +1,15 @@
 <template>
   <div class="w-full h-full pb-8 sm:pb-10 relative">
+    <Teleport to="body">
+      <ToastMessage
+        v-model="toastState.isOpen"
+        :type="toastState.type"
+        :label="toastState.label"
+        :content="toastState.content"
+        class="!fixed !top-5 !right-5 !z-[70]"
+      />
+    </Teleport>
+
     <!-- Lớp phủ nền đen mờ khi nhấn giữ trên mobile -->
     <div
       v-if="activeSessionId !== null"
@@ -12,14 +22,14 @@
         <span class="text-2xl sm:text-3xl font-semibold text-primary-bg">Danh sách ca thi</span>
         <span class="text-sm text-gray-500"
           >Tổng số ca thi:
-          <span class="font-semibold text-black/80">{{ listSession.length }}</span></span
+          <span class="font-semibold text-black/80">{{ filteredSessions.length }}</span></span
         >
       </div>
-      <Button class="w-full sm:w-auto" icon="plus" @click="isOpen = true">Tạo ca thi mới</Button>
+      <Button class="w-full sm:w-auto" icon="plus" @click="openCreateModal">Tạo ca thi mới</Button>
     </div>
     <div class="mt-4 w-full flex items-center justify-between gap-1.5 sm:gap-4">
       <!-- Tìm kiếm -->
-      <Search class="flex-1 min-w-0 sm:min-w-[180px]" placeholder="Tìm kiếm ca thi" />
+      <Search v-model="searchQuery" class="flex-1 min-w-0 sm:min-w-[180px]" placeholder="Tìm kiếm ca thi" />
 
       <!-- Lọc theo trạng thái -->
       <DropdownFilter
@@ -39,6 +49,8 @@
       <Button
         variant="secondary"
         custom-class="w-[42px] h-[42px] p-0 shrink-0 mt-2 flex items-center justify-center"
+        @click="resetFilters"
+        title="Tải lại"
       >
         <Icon name="reload" size="20"></Icon>
       </Button>
@@ -65,9 +77,18 @@
         </div>
 
         <!-- Rows -->
-        <div class="flex flex-col gap-3 sm:gap-4">
+        <div v-if="isLoading" class="bg-white rounded-2xl p-10 text-center text-sm text-gray-400 shadow">
+          Đang tải danh sách ca thi...
+        </div>
+        <div
+          v-else-if="filteredSessions.length === 0"
+          class="bg-white rounded-2xl p-10 text-center text-sm text-gray-400 shadow"
+        >
+          {{ listSession.length === 0 ? 'Chưa có ca thi nào. Hãy tạo ca thi đầu tiên!' : 'Không tìm thấy ca thi phù hợp.' }}
+        </div>
+        <div v-else class="flex flex-col gap-3 sm:gap-4">
           <div
-            v-for="item in listSession"
+            v-for="item in filteredSessions"
             :key="item.id"
             @click="handleRowClick(item)"
             @touchstart="handleTouchStart(item, $event)"
@@ -126,16 +147,26 @@
               <button
                 type="button"
                 @click.stop="handleActionEdit(item)"
-                class="p-1.5 text-gray-500 hover:text-yellow-600 hover:bg-yellow-50 rounded-lg transition-colors cursor-pointer"
-                title="Chỉnh sửa"
+                :class="
+                  canEditSession(item)
+                    ? 'text-gray-500 hover:text-yellow-600 hover:bg-yellow-50 cursor-pointer'
+                    : 'text-gray-300 cursor-not-allowed'
+                "
+                class="p-1.5 rounded-lg transition-colors"
+                :title="getEditDisabledReason(item) || 'Chỉnh sửa'"
               >
                 <Icon name="edit" size="20"></Icon>
               </button>
               <button
                 type="button"
                 @click.stop="handleDeleteSession(item.id)"
-                class="p-1.5 text-gray-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
-                title="Xóa"
+                :class="
+                  canDeleteSession(item)
+                    ? 'text-gray-500 hover:text-red-600 hover:bg-red-50 cursor-pointer'
+                    : 'text-gray-300 cursor-not-allowed'
+                "
+                class="p-1.5 rounded-lg transition-colors"
+                :title="getDeleteDisabledReason(item) || 'Xóa'"
               >
                 <Icon name="trash" size="20"></Icon>
               </button>
@@ -161,18 +192,38 @@
                 <button
                   type="button"
                   @click.stop="handleActionEdit(item)"
-                  class="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-gray-700 hover:bg-yellow-50 hover:text-yellow-700 transition-colors cursor-pointer"
+                  :class="
+                    canEditSession(item)
+                      ? 'text-gray-700 hover:bg-yellow-50 hover:text-yellow-700 cursor-pointer'
+                      : 'text-gray-400 opacity-60 cursor-not-allowed'
+                  "
+                  class="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left text-sm transition-colors"
                 >
-                  <Icon name="edit" size="18" class="text-yellow-500 shrink-0"></Icon>
+                  <Icon
+                    name="edit"
+                    size="18"
+                    :class="canEditSession(item) ? 'text-yellow-500' : 'text-gray-400'"
+                    class="shrink-0"
+                  ></Icon>
                   <span class="font-medium">Chỉnh sửa</span>
                 </button>
                 <div class="border-t border-gray-100 my-1"></div>
                 <button
                   type="button"
                   @click.stop="handleActionDelete(item)"
-                  class="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                  :class="
+                    canDeleteSession(item)
+                      ? 'text-red-600 hover:bg-red-50 cursor-pointer'
+                      : 'text-gray-400 opacity-60 cursor-not-allowed'
+                  "
+                  class="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left text-sm transition-colors"
                 >
-                  <Icon name="trash" size="18" class="text-red-500 shrink-0"></Icon>
+                  <Icon
+                    name="trash"
+                    size="18"
+                    :class="canDeleteSession(item) ? 'text-red-500' : 'text-gray-400'"
+                    class="shrink-0"
+                  ></Icon>
                   <span class="font-medium">Xóa ca thi</span>
                 </button>
               </div>
@@ -260,14 +311,16 @@
         <!-- Tạo link ca thi -->
         <div class="flex-1 p-3 rounded-lg bg-white text-black/80 mt-4">
           <div class="text-sm font-normal">Link thi:</div>
-          <div class="w-full flex gap-3 items-center mt-2">
+          <div class="w-full flex gap-2 items-center mt-2">
             <input
               type="text"
-              v-model="linkQR"
-              class="p-2 border-2 border-primary/80 rounded-xl flex-1"
+              readonly
+              :value="linkQR"
+              class="p-2 text-xs sm:text-sm border-2 border-primary/80 rounded-xl flex-1 min-w-0 bg-gray-50 outline-none select-all"
             />
             <Button
               :icon="copied ? 'check' : 'copy'"
+              customClass="shrink-0 whitespace-nowrap"
               :class="copied ? '!bg-green-600 !text-white' : ''"
               @click="copyLink"
             >
@@ -391,14 +444,11 @@
     </div>
     <Popup
       v-model="isOpen"
-      v-model:inputValue="nameSession"
-      title="Tạo ca thi mới"
+      :title="editingSessionId ? 'Chỉnh sửa ca thi' : 'Tạo ca thi mới'"
       width="800px"
       icon="calendar-alt"
-      labelInput="Tên ca thi (bắt buộc)"
-      placeholder="Ví dụ: Lập trình Web nâng cao - D18CNPM1"
-      btnAcceptText="Xem trước ca thi"
-      @accept="handlePreviewExam"
+      :btnAcceptText="isSubmitting ? 'Đang lưu...' : editingSessionId ? 'Lưu thay đổi' : 'Tạo ca thi'"
+      @accept="handleSaveSession"
     >
       <template #custom-body>
         <div class="w-full max-h-[72vh] sm:max-h-[calc(100vh-250px)] overflow-y-auto custom-scrollbar px-4 py-5 sm:px-6 sm:py-7">
@@ -419,12 +469,22 @@
               <DropdownFilter v-model="selectedSubject" :list="listSubject" />
             </div>
             <div>
-              <span class="text-xs sm:text-[13px] font-semibold uppercase tracking-wider text-black/80 block mb-1.5">Đề thi</span>
-              <DropdownFilter v-model="selectedExam" :list="listExam" />
+              <span class="text-xs sm:text-[13px] font-semibold uppercase tracking-wider text-black/80 block mb-1.5">Đề thi <span class="text-red-600">*</span></span>
+              <DropdownFilter
+                v-model="selectedExam"
+                :list="listExam"
+                placeholder="Chọn đề thi từ thư viện"
+              />
             </div>
             <div>
-              <span class="text-xs sm:text-[13px] font-semibold uppercase tracking-wider text-black/80 block mb-1.5">Lớp thi</span>
-              <DropdownFilter v-model="selectedClass" :list="listClass" />
+              <span class="text-xs sm:text-[13px] font-semibold uppercase tracking-wider text-black/80 block mb-1.5">Lớp thi <span class="text-red-600">*</span></span>
+              <DropdownFilter
+                v-model="selectedClassIds"
+                :list="listClass"
+                multiple
+                placeholder="Chọn lớp học"
+                menu-class="!min-w-[220px]"
+              />
             </div>
           </div>
           <div class="flex items-center gap-2 text-secondary mt-6 sm:mt-8">
@@ -433,12 +493,12 @@
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 mt-3">
             <div>
-              <span class="text-xs sm:text-[13px] font-semibold uppercase tracking-wider text-black/80 block mb-1.5">Giờ bắt đầu</span>
-              <DatePicker placeholder="dd/mm/yyyy, --:-- --" />
+              <span class="text-xs sm:text-[13px] font-semibold uppercase tracking-wider text-black/80 block mb-1.5">Giờ bắt đầu <span class="text-red-600">*</span></span>
+              <DatePicker v-model="startTime" placeholder="dd/mm/yyyy HH:mm" />
             </div>
             <div>
-              <span class="text-xs sm:text-[13px] font-semibold uppercase tracking-wider text-black/80 block mb-1.5">Giờ kết thúc</span>
-              <DatePicker placeholder="dd/mm/yyyy, --:-- --" />
+              <span class="text-xs sm:text-[13px] font-semibold uppercase tracking-wider text-black/80 block mb-1.5">Giờ kết thúc <span class="text-red-600">*</span></span>
+              <DatePicker v-model="endTime" placeholder="dd/mm/yyyy HH:mm" />
             </div>
           </div>
           <div class="flex items-center gap-2 text-secondary mt-6 sm:mt-8">
@@ -450,7 +510,7 @@
               <span class="text-xs sm:text-[13px] font-semibold uppercase tracking-wider text-black/80 block mb-1.5"
                 >Mật khẩu ca thi (tùy chọn)</span
               >
-              <Input placeholder="Nhập mã bảo mật" />
+              <Input v-model="sessionPassword" placeholder="Nhập mã bảo mật" />
             </div>
             <div>
               <span class="text-xs sm:text-[13px] font-semibold uppercase tracking-wider text-black/80 block mb-1.5"
@@ -459,10 +519,9 @@
               <div
                 class="mt-1 flex flex-col gap-2.5 bg-primary/5 p-3.5 sm:px-4 sm:py-3 rounded-2xl border border-gray-200"
               >
-                <Checkbox v-model="isChecked1">Xem chi tiết bài làm</Checkbox>
-                <Checkbox v-model="isChecked2">Đảo câu hỏi và đáp án</Checkbox>
-                <Checkbox v-model="isChecked3">Cho phép thi lại</Checkbox>
-                <Checkbox v-model="isChecked4">Hiển thị điểm số và lời giải</Checkbox>
+                <Checkbox v-model="showAnswers">Hiển thị đáp án sau khi thi</Checkbox>
+                <Checkbox v-model="isShuffled">Đảo câu hỏi và đáp án</Checkbox>
+                <Checkbox v-model="allowRetake">Cho phép thi lại</Checkbox>
               </div>
             </div>
           </div>
@@ -483,14 +542,74 @@
     <PopupConfirm
       v-model="isOpenPopupConfirm"
       variant="warning"
-      :message="`Bạn có chắc chắn muốn xóa ca thi &quot;${nameSession}&quot; không?`"
+      :message="`Bạn có chắc chắn muốn xóa ca thi &quot;${deletingSessionName}&quot; không?`"
       title="Xóa ca thi"
+      @confirm="confirmDeleteSession"
     ></PopupConfirm>
+
+    <!-- Popup chia sẻ Link & Mã QR ngay sau khi tạo ca thi thành công -->
+    <Popup
+      v-model="isOpenCreatedSharePopup"
+      title="Tạo ca thi thành công!"
+      :desc="createdSessionInfo ? `Ca thi: ${createdSessionInfo.nameSession}` : ''"
+      width="500px"
+      icon="check-circle"
+      btnAcceptText="Hoàn tất"
+      @accept="isOpenCreatedSharePopup = false"
+    >
+      <template #custom-body>
+        <div class="p-5 sm:p-6 flex flex-col gap-4">
+          <div
+            v-if="createdSessionInfo?.password"
+            class="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs sm:text-sm text-amber-800"
+          >
+            <span class="font-medium">Mật khẩu vào phòng thi:</span>
+            <span class="font-bold font-mono text-amber-900 select-all">{{ createdSessionInfo.password }}</span>
+          </div>
+
+          <!-- Link tham gia -->
+          <div class="flex flex-col gap-1.5">
+            <label class="text-xs font-semibold uppercase tracking-wider text-gray-600">
+              Link gửi học sinh
+            </label>
+            <div class="w-full flex gap-2 items-center">
+              <input
+                type="text"
+                readonly
+                :value="linkQR"
+                class="p-2.5 text-xs sm:text-sm border border-gray-300 rounded-xl flex-1 min-w-0 bg-gray-50 text-gray-700 outline-none select-all"
+              />
+              <Button
+                :icon="copied ? 'check' : 'copy'"
+                customClass="shrink-0 whitespace-nowrap"
+                :class="copied ? '!bg-green-600 !text-white' : ''"
+                @click="copyLink"
+              >
+                {{ copied ? 'Đã sao chép' : 'Copy link' }}
+              </Button>
+            </div>
+          </div>
+
+          <!-- Mã QR -->
+          <div
+            class="created-qr-box p-4 rounded-2xl bg-blue-50/70 border border-blue-200 flex flex-col items-center gap-3"
+          >
+            <span class="text-sm font-semibold text-primary">Mã QR vào phòng thi</span>
+            <div class="p-2.5 bg-white rounded-xl shadow-xs">
+              <QRCodeVue3 :value="linkQR" :size="180" level="H" />
+            </div>
+            <Button variant="secondary" icon="download" @click="downloadCreatedQr">
+              Tải ảnh mã QR
+            </Button>
+          </div>
+        </div>
+      </template>
+    </Popup>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import Button from '@/components/custom/Button.vue'
 import Search from '@/components/custom/Search.vue'
@@ -501,7 +620,17 @@ import Popup from '@/components/custom/Popup.vue'
 import Input from '@/components/custom/Input.vue'
 import DatePicker from '@/components/custom/DatePicker.vue'
 import Checkbox from '@/components/custom/Checkbox.vue'
+import ToastMessage from '@/components/custom/ToastMessage.vue'
 import QRCodeVue3 from 'qrcode.vue'
+import {
+  createSessionApi,
+  deleteSessionApi,
+  getSessionFormOptionsApi,
+  getSessionsApi,
+  updateSessionApi,
+  type SessionFormOptionsDto,
+  type SessionItemDto,
+} from '@/api/session.api'
 
 const router = useRouter()
 const activeSessionId = ref<number | null>(null)
@@ -554,8 +683,8 @@ const downloadDesktopQr = () => {
   }
 }
 
-const openMobileQr = (item: any) => {
-  linkQR.value = `http://localhost:5173/student/my-sessions/${item.id}`
+const openMobileQr = (item: SessionItemDto) => {
+  linkQR.value = `${window.location.origin}/student/my-sessions/${item.id}`
   activeModalType.value = 'qr'
 }
 
@@ -608,34 +737,80 @@ const handleRowClick = (item: any) => {
   router.push(`/teacher/session-manage/${item.id}`)
 }
 
-const openQrDrawer = (item: any) => {
+const openQrDrawer = (item: SessionItemDto) => {
   activeSessionId.value = null
-  linkQR.value = `http://localhost:5173/student/my-sessions/${item.id}`
+  linkQR.value = `${window.location.origin}/student/my-sessions/${item.id}`
   isOpenDrawerQr.value = true
 }
 
-const handleActionEdit = (item: any) => {
+const canEditSession = (item: SessionItemDto) => item.statusKey === 'upcoming'
+
+const canDeleteSession = (item: SessionItemDto) =>
+  item.statusKey === 'upcoming' ||
+  (item.statusKey === 'finished' && (item.participantCount ?? 0) === 0)
+
+const getEditDisabledReason = (item: SessionItemDto) => {
+  if (item.statusKey === 'running') return 'Không thể chỉnh sửa ca thi đang diễn ra'
+  if (item.statusKey === 'finished') return 'Không thể chỉnh sửa ca thi đã kết thúc'
+  return ''
+}
+
+const getDeleteDisabledReason = (item: SessionItemDto) => {
+  if (item.statusKey === 'running') return 'Không thể xóa ca thi đang diễn ra'
+  if (item.statusKey === 'finished' && (item.participantCount ?? 0) > 0) {
+    return 'Không thể xóa ca thi đã có học sinh tham gia làm bài'
+  }
+  return ''
+}
+
+const handleActionEdit = (item: SessionItemDto) => {
   activeSessionId.value = null
+  if (!canEditSession(item)) {
+    showToast('warning', 'Không thể chỉnh sửa', getEditDisabledReason(item))
+    return
+  }
+  editingSessionId.value = item.id
   nameSession.value = item.nameSession
+  selectedSubject.value = item.subjectId ? String(item.subjectId) : 'all'
+  selectedExam.value = item.examId ? String(item.examId) : ''
+  selectedClassIds.value = Array.isArray(item.classIds) ? [...item.classIds] : []
+  startTime.value = item.startTime ? new Date(item.startTime) : null
+  endTime.value = item.endTime ? new Date(item.endTime) : null
+  sessionPassword.value = item.password || ''
+  showAnswers.value = item.showAnswers
+  isShuffled.value = item.isShuffled
+  allowRetake.value = item.allowRetake
+  note.value = item.note || ''
   isOpen.value = true
 }
 
-const handleActionDelete = (item: any) => {
+const handleActionDelete = (item: SessionItemDto) => {
   activeSessionId.value = null
   handleDeleteSession(item.id)
 }
 
-const linkQR = ref('http://localhost:5173/student/my-sessions/test-01')
+const toastState = ref({
+  isOpen: false,
+  type: 'success' as 'info' | 'success' | 'warning' | 'error',
+  label: '',
+  content: '',
+})
 
+const showToast = (
+  type: 'info' | 'success' | 'warning' | 'error',
+  label: string,
+  content: string,
+) => {
+  toastState.value = { isOpen: true, type, label, content }
+}
+
+const linkQR = ref('')
+const searchQuery = ref('')
 const selectedStatus = ref<string>('all')
-const selectedSort = ref<string>('all')
-const isChecked1 = ref<boolean>(false)
-const isChecked2 = ref<boolean>(false)
-const isChecked3 = ref<boolean>(false)
-const isChecked4 = ref<boolean>(false)
-const isOpenDrawerDetail = ref<boolean>(false)
+const selectedSort = ref<string>('newest')
+const isLoading = ref(false)
+const isSubmitting = ref(false)
 const isOpenDrawerQr = ref<boolean>(false)
-const note = ref<string>('')
 
 const listStatus = [
   { name: 'Tất cả trạng thái', key: 'all' },
@@ -652,114 +827,314 @@ const listSort = [
   { name: 'Ít bài nộp nhất', key: 'little' },
 ]
 
-const listSession = [
-  {
-    id: 1,
-    nameClass: 'Lập trình Web nâng cao - D18CNPM1',
-    nameSession: 'Test 01',
-    status: 'Đang diễn ra',
-    quantity: 28,
-  },
-  {
-    id: 2,
-    nameClass: 'Lập trình Web nâng cao - D18CNPM1',
-    nameSession: 'Test 01',
-    status: 'Đã kết thúc',
-    quantity: 28,
-  },
-  {
-    id: 3,
-    nameClass: 'Lập trình Web nâng cao - D18CNPM1',
-    nameSession: 'Test 01',
-    status: 'Sắp diễn ra',
-    quantity: 28,
-  },
-  {
-    id: 4,
-    nameClass: 'Lập trình Web nâng cao - D18CNPM1',
-    nameSession: 'Test 01',
-    status: 'Đang diễn ra',
-    quantity: 28,
-  },
-  {
-    id: 5,
-    nameClass: 'Lập trình Web nâng cao - D18CNPM1',
-    nameSession: 'Test 01',
-    status: 'Đã kết thúc',
-    quantity: 28,
-  },
-]
-const isOpen = ref(false)
-const isOpenPopupConfirm = ref<boolean>(false)
-const nameSession = ref<string>('')
+const listSession = ref<SessionItemDto[]>([])
+const formOptions = ref<SessionFormOptionsDto>({
+  subjects: [],
+  exams: [],
+  classes: [],
+})
 
-const handleDeleteSession = (id: number) => {
-  isOpenPopupConfirm.value = true
-  const session = listSession.find((item) => item.id === id)
-  nameSession.value = session?.nameSession || ''
+const fetchSessions = async () => {
+  isLoading.value = true
+  try {
+    listSession.value = await getSessionsApi()
+  } catch (error: any) {
+    showToast('error', 'Tải dữ liệu thất bại', error.message || 'Không thể tải danh sách ca thi')
+  } finally {
+    isLoading.value = false
+  }
 }
 
+const fetchFormOptions = async () => {
+  try {
+    formOptions.value = await getSessionFormOptionsApi()
+  } catch {
+    // Keep empty options if failed
+  }
+}
+
+onMounted(() => {
+  fetchSessions()
+  fetchFormOptions()
+})
+
+const filteredSessions = computed(() => {
+  const kw = searchQuery.value.trim().toLowerCase()
+  const filtered = listSession.value.filter((item) => {
+    if (selectedStatus.value !== 'all' && item.statusKey !== selectedStatus.value) {
+      return false
+    }
+    if (kw) {
+      const matchName = item.nameSession.toLowerCase().includes(kw)
+      const matchClass = item.nameClass.toLowerCase().includes(kw)
+      const matchExam = item.examName.toLowerCase().includes(kw)
+      if (!matchName && !matchClass && !matchExam) return false
+    }
+    return true
+  })
+
+  const sorted = [...filtered]
+  if (selectedSort.value === 'oldest') {
+    sorted.sort((a, b) => a.id - b.id)
+  } else if (selectedSort.value === 'atoz') {
+    sorted.sort((a, b) => a.nameSession.localeCompare(b.nameSession, 'vi'))
+  } else if (selectedSort.value === 'much') {
+    sorted.sort((a, b) => b.submittedCount - a.submittedCount)
+  } else if (selectedSort.value === 'little') {
+    sorted.sort((a, b) => a.submittedCount - b.submittedCount)
+  } else {
+    sorted.sort((a, b) => b.id - a.id)
+  }
+  return sorted
+})
+
+const resetFilters = () => {
+  searchQuery.value = ''
+  selectedStatus.value = 'all'
+  selectedSort.value = 'newest'
+  fetchSessions()
+}
+
+// Create / Edit modal state
+const isOpen = ref(false)
+const editingSessionId = ref<number | null>(null)
+const nameSession = ref<string>('')
 const selectedSubject = ref<string>('all')
-const selectedExam = ref<string>('select')
-const selectedClass = ref<string>('select')
+const selectedExam = ref<string>('')
+const selectedClassIds = ref<number[]>([])
+const startTime = ref<Date | string | null>(null)
+const endTime = ref<Date | string | null>(null)
+const sessionPassword = ref<string>('')
+const showAnswers = ref<boolean>(false)
+const isShuffled = ref<boolean>(false)
+const allowRetake = ref<boolean>(false)
+const note = ref<string>('')
 
-const listSubject = [
-  {
-    key: 'all',
-    name: 'Tất cả môn học',
-  },
-  {
-    key: '1',
-    name: 'Lập trình Web nâng cao',
-  },
-  {
-    key: '2',
-    name: 'Học máy cơ bản',
-  },
-  {
-    key: '3',
-    name: 'Kiến trúc máy tính',
-  },
-]
-const listExam = [
-  {
-    key: 'select',
-    name: 'Chọn đề thi từ thư viện',
-  },
-  {
-    key: '1',
-    name: 'Đề thi 01',
-  },
-  {
-    key: '2',
-    name: 'Đề thi 02',
-  },
-  {
-    key: '3',
-    name: 'Đề thi 03',
-  },
-]
+const listSubject = computed(() => [
+  { key: 'all', name: 'Tất cả môn học' },
+  ...formOptions.value.subjects.map((s) => ({ key: String(s.id), name: s.name })),
+])
 
-const listClass = [
-  {
-    key: 'select',
-    name: 'Chọn lớp học',
-  },
-  {
-    key: '1',
-    name: 'D18CNPM1',
-  },
-  {
-    key: '2',
-    name: 'D18CNPM2',
-  },
-  {
-    key: '3',
-    name: 'D18CNPM3',
-  },
-]
+const listExam = computed(() => {
+  const publishedExams = formOptions.value.exams.filter((e) => e.isPublic)
+  const exams =
+    selectedSubject.value === 'all'
+      ? publishedExams
+      : publishedExams.filter((e) => String(e.subjectId) === selectedSubject.value)
+  return exams.map((e) => ({
+    key: String(e.id),
+    name: `${e.name} (${e.questionCount} câu - ${e.duration} phút)`,
+  }))
+})
 
-const isOpenPreviewExam = ref<boolean>(false)
+const listClass = computed(() =>
+  formOptions.value.classes.map((c) => ({
+    key: c.id,
+    name: `${c.name} (${c.studentCount} SV)`,
+  })),
+)
 
-const handlePreviewExam = () => {}
+watch(selectedSubject, () => {
+  if (
+    selectedExam.value &&
+    !listExam.value.some((item) => item.key === selectedExam.value)
+  ) {
+    selectedExam.value = ''
+  }
+})
+
+const openCreateModal = () => {
+  editingSessionId.value = null
+  nameSession.value = ''
+  selectedSubject.value = 'all'
+  selectedExam.value = ''
+  selectedClassIds.value = []
+  const now = new Date()
+  const defaultStart = new Date(now.getTime() + 5 * 60 * 1000)
+  const defaultEnd = new Date(defaultStart.getTime() + 2 * 60 * 60 * 1000)
+  startTime.value = defaultStart
+  endTime.value = defaultEnd
+  sessionPassword.value = ''
+  showAnswers.value = false
+  isShuffled.value = false
+  allowRetake.value = false
+  note.value = ''
+  isOpen.value = true
+}
+
+const isOpenCreatedSharePopup = ref(false)
+const createdSessionInfo = ref<SessionItemDto | null>(null)
+
+const downloadCreatedQr = () => {
+  const container = document.querySelector('.created-qr-box')
+  const canvas = (
+    container ? container.querySelector('canvas') : document.querySelector('canvas')
+  ) as HTMLCanvasElement
+  if (canvas) {
+    const url = canvas.toDataURL('image/png')
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `ma-qr-${createdSessionInfo.value?.nameSession || 'ca-thi'}.png`
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+  }
+}
+
+const handleSaveSession = async () => {
+  if (!nameSession.value.trim()) {
+    showToast('warning', 'Thiếu thông tin', 'Vui lòng nhập tên ca thi!')
+    return
+  }
+  if (!selectedExam.value) {
+    showToast('warning', 'Thiếu đề thi', 'Vui lòng chọn đề thi cho ca thi!')
+    return
+  }
+  if (selectedClassIds.value.length === 0) {
+    showToast('warning', 'Thiếu lớp thi', 'Vui lòng chọn ít nhất một lớp học tham gia ca thi!')
+    return
+  }
+  if (!startTime.value || !endTime.value) {
+    showToast('warning', 'Thiếu thời gian', 'Vui lòng chọn thời gian bắt đầu và kết thúc!')
+    return
+  }
+  const startDate = new Date(startTime.value)
+  const endDate = new Date(endTime.value)
+  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
+    showToast('warning', 'Thời gian không hợp lệ', 'Vui lòng chọn thời gian bắt đầu và kết thúc hợp lệ!')
+    return
+  }
+  if (endDate <= startDate) {
+    showToast('warning', 'Thời gian không hợp lệ', 'Thời gian kết thúc phải lớn hơn thời gian bắt đầu!')
+    return
+  }
+
+  const now = new Date()
+  if (editingSessionId.value === null) {
+    if (startDate < now) {
+      showToast('warning', 'Thời gian không hợp lệ', 'Thời gian bắt đầu không được ở trong quá khứ!')
+      return
+    }
+    if (endDate < now) {
+      showToast('warning', 'Thời gian không hợp lệ', 'Thời gian kết thúc không được ở trong quá khứ!')
+      return
+    }
+  } else {
+    const existing = listSession.value.find((s) => s.id === editingSessionId.value)
+    const startChanged =
+      !existing || Math.abs(startDate.getTime() - new Date(existing.startTime).getTime()) > 1000
+    const endChanged =
+      !existing || Math.abs(endDate.getTime() - new Date(existing.endTime).getTime()) > 1000
+    if (startChanged && startDate < now) {
+      showToast('warning', 'Thời gian không hợp lệ', 'Thời gian bắt đầu không được ở trong quá khứ!')
+      return
+    }
+    if (endChanged && endDate < now) {
+      showToast('warning', 'Thời gian không hợp lệ', 'Thời gian kết thúc không được ở trong quá khứ!')
+      return
+    }
+  }
+
+  const selectedExamInfo = formOptions.value.exams.find((e) => e.id === Number(selectedExam.value))
+  const sessionMinutes = Math.floor((endDate.getTime() - startDate.getTime()) / 60000)
+  if (selectedExamInfo && sessionMinutes < selectedExamInfo.duration) {
+    showToast(
+      'warning',
+      'Thời gian ca thi quá ngắn',
+      `Tổng thời gian ca thi (${sessionMinutes} phút) không được nhỏ hơn thời gian làm bài của đề thi (${selectedExamInfo.duration} phút)!`,
+    )
+    return
+  }
+
+  const conflictSession = listSession.value.find((s) => {
+    if (editingSessionId.value !== null && s.id === editingSessionId.value) return false
+    const hasCommonClass = s.classIds.some((cid) => selectedClassIds.value.includes(cid))
+    if (!hasCommonClass) return false
+    const sStart = new Date(s.startTime)
+    const sEnd = new Date(s.endTime)
+    return startDate < sEnd && endDate > sStart
+  })
+  if (conflictSession) {
+    const conflictClassIds = conflictSession.classIds.filter((cid) =>
+      selectedClassIds.value.includes(cid),
+    )
+    const conflictClassNames = conflictClassIds
+      .map((cid) => formOptions.value.classes.find((c) => c.id === cid)?.name)
+      .filter(Boolean)
+      .join(', ')
+    const classLabel = conflictClassNames ? `Lớp ${conflictClassNames}` : 'Lớp học'
+    showToast(
+      'warning',
+      'Trùng lịch ca thi',
+      `${classLabel} đã có ca thi "${conflictSession.nameSession}" trùng trong khoảng thời gian này!`,
+    )
+    return
+  }
+
+  const startIso = startDate.toISOString()
+  const endIso = endDate.toISOString()
+
+  isSubmitting.value = true
+  try {
+    const payload = {
+      name: nameSession.value.trim(),
+      examId: Number(selectedExam.value),
+      classIds: selectedClassIds.value,
+      startTime: startIso,
+      endTime: endIso,
+      password: sessionPassword.value.trim() || undefined,
+      showAnswers: showAnswers.value,
+      isShuffled: isShuffled.value,
+      allowRetake: allowRetake.value,
+      note: note.value.trim() || undefined,
+    }
+
+    if (editingSessionId.value !== null) {
+      await updateSessionApi(editingSessionId.value, payload)
+      showToast('success', 'Thành công', 'Đã cập nhật thông tin ca thi!')
+      isOpen.value = false
+    } else {
+      const created = await createSessionApi(payload)
+      isOpen.value = false
+      createdSessionInfo.value = created
+      linkQR.value = `${window.location.origin}/student/my-sessions/${created.id}`
+      isOpenCreatedSharePopup.value = true
+      showToast('success', 'Thành công', 'Đã tạo ca thi mới!')
+    }
+
+    await fetchSessions()
+  } catch (error: any) {
+    showToast('error', 'Lưu ca thi thất bại', error.message || 'Không thể lưu ca thi')
+  } finally {
+    isSubmitting.value = false
+  }
+}
+
+// Delete session
+const isOpenPopupConfirm = ref<boolean>(false)
+const deletingSessionId = ref<number | null>(null)
+const deletingSessionName = ref<string>('')
+
+const handleDeleteSession = (id: number) => {
+  const session = listSession.value.find((item) => item.id === id)
+  if (session && !canDeleteSession(session)) {
+    showToast('warning', 'Không thể xóa ca thi', getDeleteDisabledReason(session))
+    return
+  }
+  deletingSessionId.value = id
+  deletingSessionName.value = session?.nameSession || ''
+  isOpenPopupConfirm.value = true
+}
+
+const confirmDeleteSession = async () => {
+  if (deletingSessionId.value === null) return
+  try {
+    await deleteSessionApi(deletingSessionId.value)
+    showToast('success', 'Đã xóa', `Đã xóa ca thi "${deletingSessionName.value}".`)
+    deletingSessionId.value = null
+    await fetchSessions()
+  } catch (error: any) {
+    showToast('error', 'Xóa thất bại', error.message || 'Không thể xóa ca thi')
+  }
+}
 </script>

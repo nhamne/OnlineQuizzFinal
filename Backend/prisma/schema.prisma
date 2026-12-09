@@ -12,18 +12,29 @@ model answers {
   question_id        Int?
   content            String
   is_correct         Boolean?             @default(false)
+  questions          questions?           @relation(fields: [question_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   participant_answer participant_answer[]
 }
 
 model categories {
   id         Int         @id @default(autoincrement())
   name       String      @db.VarChar(100)
-  teacher_id Int?
-  is_global  Boolean?    @default(false)
+  teacher_id Int
+  is_shared  Boolean     @default(false)
   create_at  DateTime?   @default(now()) @db.Timestamp(6)
-  users      users?      @relation(fields: [teacher_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users      users       @relation(fields: [teacher_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  chapters   chapters[]
   exams      exams[]
   questions  questions[]
+}
+
+model chapters {
+  id          Int         @id @default(autoincrement())
+  name        String      @db.VarChar(255)
+  category_id Int
+  created_at  DateTime?   @default(now()) @db.Timestamp(6)
+  categories  categories  @relation(fields: [category_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  questions   questions[]
 }
 
 model class_student {
@@ -40,6 +51,7 @@ model classes {
   id              Int               @id @default(autoincrement())
   name            String            @db.VarChar(100)
   teacher_id      Int?
+  join_code       String?           @unique @db.VarChar(10)
   created_at      DateTime?         @default(now()) @db.Timestamp(6)
   class_student   class_student[]
   users           users?            @relation(fields: [teacher_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
@@ -57,9 +69,10 @@ model exam_participants {
   start_at           DateTime?            @db.Timestamp(6)
   submitted_at       DateTime?            @db.Timestamp(6)
   attempt_number     Int?                 @default(1)
-  exam_sessions      exam_sessions?       @relation(fields: [session_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  users              users?               @relation(fields: [student_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  participant_answer participant_answer[]
+  exam_sessions        exam_sessions?        @relation(fields: [session_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users                users?                @relation(fields: [student_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  participant_answer   participant_answer[]
+  exam_integrity_logs  exam_integrity_logs[]
 
   @@unique([session_id, student_id, attempt_number])
 }
@@ -80,6 +93,7 @@ model exam_sessions {
   exams             exams?              @relation(fields: [exam_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   users             users?              @relation(fields: [teacher_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   session_classes   session_classes[]
+  reports           reports[]
 }
 
 model exams {
@@ -111,16 +125,22 @@ model participant_answer {
 model questions {
   id                 Int                  @id @default(autoincrement())
   category_id        Int?
+  chapter_id         Int?
   teacher_id         Int?
   level              String?              @db.VarChar(50)
   content            String
   create_at          DateTime?            @default(now()) @db.Timestamp(6)
   points             Decimal?             @default(0) @db.Decimal(5, 2)
   exam_id            Int?
+  is_shared          Boolean              @default(false)
+  source_question_id Int?
+  answers            answers[]
   participant_answer participant_answer[]
   categories         categories?          @relation(fields: [category_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  chapters           chapters?            @relation(fields: [chapter_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   exams              exams?               @relation(fields: [exam_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   users              users?               @relation(fields: [teacher_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  reports            reports[]
 }
 
 model session_classes {
@@ -137,17 +157,93 @@ model users {
   id                Int                 @id @default(autoincrement())
   email             String              @unique @db.VarChar(100)
   password          String              @db.VarChar(255)
-  first_name        String?             @db.VarChar(10)
+  first_name        String?             @db.VarChar(50)
   last_name         String?             @db.VarChar(50)
   phone             String?             @unique(map: "unique_phone") @db.VarChar(10)
   role              String?             @db.VarChar(20)
   birthday          DateTime?           @db.Date
   gender            String?             @db.VarChar(10)
-  categories        categories[]
+  refresh_token     String?
+  is_active                Boolean?            @default(true)
+  two_factor_enabled       Boolean             @default(false)
+  two_factor_secret        String?             @db.VarChar(128)
+  password_changed_at      DateTime            @default(now()) @db.Timestamp(6)
+  created_at               DateTime?           @default(now()) @db.Timestamp(6)
+  avatar_url               String?
+  cover_url                String?
+  audit_logs               audit_logs[]
+  categories               categories[]
   class_student     class_student[]
   classes           classes[]
-  exam_participants exam_participants[]
-  exam_sessions     exam_sessions[]
-  exams             exams[]
-  questions         questions[]
+  exam_participants        exam_participants[]
+  exam_sessions            exam_sessions[]
+  exams                    exams[]
+  password_histories       password_histories[]
+  questions                questions[]
+  reports_sent             reports[]           @relation("reports_reporter")
+  reports_received_teacher reports[]           @relation("reports_target_teacher")
+}
+
+model password_histories {
+  id            Int      @id @default(autoincrement())
+  user_id       Int
+  password_hash String   @db.VarChar(255)
+  created_at    DateTime @default(now()) @db.Timestamp(6)
+  users         users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([user_id, created_at])
+}
+
+model reports {
+  id                Int            @id @default(autoincrement())
+  reporter_id       Int
+  target_role       String         @db.VarChar(20)
+  target_teacher_id Int?
+  source_type       String         @db.VarChar(30)
+  session_id        Int?
+  question_id       Int?
+  reason            String         @db.VarChar(100)
+  content           String
+  status            String         @default("pending") @db.VarChar(20)
+  response_note     String?
+  created_at        DateTime       @default(now()) @db.Timestamp(6)
+  resolved_at       DateTime?      @db.Timestamp(6)
+  reporter          users          @relation("reports_reporter", fields: [reporter_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  target_teacher    users?         @relation("reports_target_teacher", fields: [target_teacher_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  exam_sessions     exam_sessions? @relation(fields: [session_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  questions         questions?     @relation(fields: [question_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+}
+
+model exam_integrity_logs {
+  id                Int               @id @default(autoincrement())
+  participant_id    Int
+  event_type        String            @db.VarChar(40)
+  severity          String            @default("info") @db.VarChar(20)
+  title             String            @db.VarChar(160)
+  detail            String?
+  metadata          Json?
+  created_at        DateTime          @default(now()) @db.Timestamp(6)
+  exam_participants exam_participants @relation(fields: [participant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([participant_id, created_at])
+}
+
+model audit_logs {
+  id          Int      @id @default(autoincrement())
+  user_id     Int?
+  actor_email String?  @db.VarChar(120)
+  actor_role  String?  @db.VarChar(20)
+  action      String   @db.VarChar(60)
+  resource    String?  @db.VarChar(60)
+  status      String   @default("success") @db.VarChar(20)
+  ip_address  String?  @db.VarChar(64)
+  user_agent  String?  @db.VarChar(255)
+  detail      String?
+  metadata    Json?
+  created_at  DateTime @default(now()) @db.Timestamp(6)
+  users       users?   @relation(fields: [user_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([created_at])
+  @@index([action, status])
+  @@index([user_id])
 }

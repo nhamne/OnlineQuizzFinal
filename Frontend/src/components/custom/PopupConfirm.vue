@@ -6,7 +6,13 @@
     <div
       class="bg-white rounded-xl shadow-xl w-full max-w-[440px] mx-4 h-fit px-4 py-6 animate-in zoom-in-95 duration-200 overflow-hidden relative"
     >
-      <Icon name="x" color="gray" size="20" class="absolute top-4 right-4 cursor-pointer"></Icon>
+      <Icon
+        name="x"
+        color="gray"
+        size="20"
+        class="absolute top-4 right-4 cursor-pointer hover:text-gray-700 transition-colors"
+        @click="cancel"
+      ></Icon>
       <div class="w-full h-3 flex items-center justify-center"></div>
       <div class="text-center px-6 h-full">
         <div class="mx-auto mt-6 mb-6 w-32 h-32 relative flex items-center justify-center">
