@@ -40,6 +40,13 @@
         Nhập email và mật khẩu quản trị viên để tiếp tục.
       </p>
 
+      <div
+        v-if="lockout.isLocked.value"
+        class="mb-4 p-3 text-xs sm:text-sm text-red-700 bg-red-100 border border-red-200 rounded-xl font-medium tabular-nums"
+      >
+        {{ lockout.liveMessage.value }}
+      </div>
+
       <div class="flex flex-col gap-4">
         <div class="flex flex-col gap-1.5">
           <label class="text-sm font-semibold text-slate-700">Email</label>
@@ -67,7 +74,7 @@
 
       <Button
         type="submit"
-        :disabled="isSubmitting"
+        :disabled="isSubmitting || lockout.isLocked.value"
         class="mt-5 sm:mt-6 w-full"
       >
         {{ isSubmitting ? 'Đang đăng nhập...' : 'Đăng nhập' }}
@@ -132,7 +139,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import bgAdminLogin from '@/assets/images/bg-admin-login-2.png'
 import Input from '@/components/custom/Input.vue'
@@ -141,6 +148,7 @@ import Icon from '@/components/custom/Icon.vue'
 import ToastMessage from '@/components/custom/ToastMessage.vue'
 import TurnstileWidget from '@/components/custom/TurnstileWidget.vue'
 import { isTurnstileEnabled } from '@/utils/turnstile'
+import { useLockoutCountdown } from '@/utils/lockoutCountdown'
 import { loginApi, logoutApi, verifyAdmin2FALoginApi } from '@/api/auth.api'
 import { useAuthStore } from '@/stores/authStore'
 
@@ -154,6 +162,11 @@ const pending2FA = ref<{ tempToken: string; email: string } | null>(null)
 const isSubmitting = ref(false)
 const adminCaptchaToken = ref('')
 const adminTurnstileRef = ref<{ reset: () => void } | null>(null)
+const lockout = useLockoutCountdown()
+
+watch(email, (nextEmail) => {
+  lockout.clearIfEmailChanged(nextEmail)
+})
 
 const toastState = ref({
   isOpen: false,
@@ -177,6 +190,7 @@ const cancel2FA = () => {
 }
 
 const handleAdminLogin = async () => {
+  if (lockout.isLocked.value) return
   if (!email.value.trim() || !password.value) {
     showToast('warning', 'Thiếu thông tin', 'Vui lòng nhập đầy đủ email và mật khẩu!')
     return
@@ -220,7 +234,9 @@ const handleAdminLogin = async () => {
       router.push('/admin/dashboard')
     }
   } catch (error: any) {
-    showToast('error', 'Đăng nhập thất bại', error.message || 'Email hoặc mật khẩu không đúng')
+    if (!lockout.startFromError(error, email.value)) {
+      showToast('error', 'Đăng nhập thất bại', error.message || 'Email hoặc mật khẩu không đúng')
+    }
     adminTurnstileRef.value?.reset()
   } finally {
     isSubmitting.value = false

@@ -21,6 +21,7 @@ const handleControllerError = (res, error) => {
     return res.status(error.statusCode).json({
       success: false,
       ...(error.code ? { code: error.code } : {}),
+      ...(error.meta ? error.meta : {}),
       message: error.message,
     });
   }

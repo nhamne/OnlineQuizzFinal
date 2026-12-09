@@ -181,8 +181,9 @@ export const createExamApi = async (payload: CreateManualExamPayload): Promise<E
 }
 
 export interface ParseExamFileResponseDto {
-  status?: 'completed' | 'processing'
+  status?: 'completed' | 'processing' | 'failed'
   jobId?: string
+  message?: string
   engine: string
   engineLabel: string
   aiConfigured: boolean
@@ -204,6 +205,21 @@ const isNetworkFetchError = (err: unknown): boolean => {
   return /failed to fetch|load failed|networkerror|network request failed/i.test(err.message)
 }
 
+const isRetryableGatewayStatus = (status: number): boolean =>
+  status === 502 || status === 503 || status === 504
+
+const warmupServerConnection = async () => {
+  try {
+    await fetch(`${API_BASE}/health`, {
+      method: 'GET',
+      cache: 'no-store',
+      credentials: 'omit',
+    })
+  } catch {
+    // Bỏ qua lỗi ping đánh thức máy chủ
+  }
+}
+
 const toFriendlyNetworkError = (err: unknown): Error => {
   if (isNetworkFetchError(err)) {
     return new Error(
@@ -220,17 +236,25 @@ export const parseExamFileApi = async (payload: {
   preferAi?: boolean
 }): Promise<ParseExamFileResponseDto> => {
   let initialResponse: Response | null = null
-  for (let attempt = 0; attempt < 2; attempt++) {
+  const MAX_POST_ATTEMPTS = 3
+
+  for (let attempt = 0; attempt < MAX_POST_ATTEMPTS; attempt++) {
     try {
       initialResponse = await fetchWithAuth(`${API_EXAM_BASE}/parse-file`, {
         method: 'POST',
         body: JSON.stringify(payload),
       })
+      if (isRetryableGatewayStatus(initialResponse.status) && attempt < MAX_POST_ATTEMPTS - 1) {
+        await warmupServerConnection()
+        await sleep(1500 * (attempt + 1))
+        continue
+      }
       break
     } catch (err) {
-      if (attempt === 0 && isNetworkFetchError(err)) {
-        // Máy chủ Render Free có thể đang thức dậy hoặc vừa deploy xong -> đợi 2.5s thử lại 1 lần
-        await sleep(2500)
+      if (attempt < MAX_POST_ATTEMPTS - 1 && isNetworkFetchError(err)) {
+        // Máy chủ Render Free có thể đang thức dậy hoặc kết nối keep-alive vừa làm mới -> đánh thức /api/health rồi gửi lại
+        await warmupServerConnection()
+        await sleep(1500 * (attempt + 1))
         continue
       }
       throw toFriendlyNetworkError(err)
@@ -244,26 +268,38 @@ export const parseExamFileApi = async (payload: {
   const firstResult = await parseExamResponse(initialResponse, 'Không thể phân tích tệp đề thi')
   const firstData = firstResult.data as ParseExamFileResponseDto
 
+  if (firstData?.status === 'failed') {
+    throw new Error(firstData.message || 'Gemini AI chưa nhận dạng được tệp đề thi.')
+  }
+
   if (firstData?.status !== 'processing' || !firstData.jobId) {
     return firstData
   }
 
-  // Tệp dài / ảnh nặng: hỏi kết quả mỗi 2 giây bằng các request ngắn để proxy Cloudflare/Render không bao giờ cắt kết nối
+  // Hỏi kết quả bằng các request GET ngắn (<30ms) để proxy Cloudflare/Render không bao giờ cắt kết nối hay gây lỗi 502/CORS
   const jobId = encodeURIComponent(firstData.jobId)
-  const MAX_POLLS = 60 // tối đa ~120 giây
+  const MAX_POLLS = 85 // tối đa ~125 giây
   let transientErrors = 0
 
   for (let i = 0; i < MAX_POLLS; i++) {
-    await sleep(2000)
+    const delayMs = i === 0 ? 800 : i === 1 ? 1200 : 1500
+    await sleep(delayMs)
+
     let pollResponse: Response
     try {
       pollResponse = await fetchWithAuth(`${API_EXAM_BASE}/parse-file/jobs/${jobId}`, {
         method: 'GET',
       })
+      if (isRetryableGatewayStatus(pollResponse.status) && transientErrors < 5) {
+        transientErrors += 1
+        await warmupServerConnection()
+        continue
+      }
       transientErrors = 0
     } catch (err) {
-      if (isNetworkFetchError(err) && transientErrors < 3) {
+      if (isNetworkFetchError(err) && transientErrors < 5) {
         transientErrors += 1
+        await warmupServerConnection()
         continue
       }
       throw toFriendlyNetworkError(err)
@@ -271,6 +307,10 @@ export const parseExamFileApi = async (payload: {
 
     const pollResult = await parseExamResponse(pollResponse, 'Không thể lấy kết quả nhận dạng đề thi')
     const pollData = pollResult.data as ParseExamFileResponseDto
+
+    if (pollData?.status === 'failed') {
+      throw new Error(pollData.message || 'Gemini AI chưa nhận dạng được tệp đề thi.')
+    }
     if (pollData?.status !== 'processing') {
       return pollData
     }

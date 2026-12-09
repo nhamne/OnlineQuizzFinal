@@ -16,8 +16,11 @@ const parseJsonResponse = async (response: Response, fallbackError: string) => {
   if (!response.ok) {
     const err = new Error(
       data.message || `${fallbackError} (Mã lỗi ${response.status})`,
-    ) as Error & { code?: string; status?: number }
+    ) as Error & { code?: string; status?: number; retryAfterSeconds?: number }
     if (typeof data.code === 'string') err.code = data.code
+    if (typeof data.retryAfterSeconds === 'number' && data.retryAfterSeconds > 0) {
+      err.retryAfterSeconds = Math.ceil(data.retryAfterSeconds)
+    }
     err.status = response.status
     throw err
   }

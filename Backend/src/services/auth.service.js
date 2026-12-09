@@ -92,6 +92,7 @@ const login = async (email, password, rememberMe = false, clientIp = null) => {
       429,
       `Tài khoản tạm thời bị khóa đăng nhập do nhập sai mật khẩu quá ${accountLockout.ACCOUNT_LOCKOUT_MAX_ATTEMPTS} lần. Vui lòng thử lại sau ${lockState.formattedRemaining}.`,
       "ACCOUNT_TEMP_LOCKED",
+      { retryAfterSeconds: lockState.remainingSeconds },
     );
   }
 
@@ -111,8 +112,9 @@ const login = async (email, password, rememberMe = false, clientIp = null) => {
     if (attemptInfo.justLocked) {
       throw new ApiError(
         429,
-        `Bạn đã nhập sai mật khẩu ${attemptInfo.attempts} lần liên tiếp. Tài khoản tạm thời bị khóa đăng nhập trong ${accountLockout.ACCOUNT_LOCKOUT_DURATION_MINUTES} phút để bảo vệ an toàn.`,
+        `Tài khoản tạm thời bị khóa đăng nhập do nhập sai mật khẩu quá ${attemptInfo.attempts} lần. Vui lòng thử lại sau ${attemptInfo.formattedRemaining}.`,
         "ACCOUNT_TEMP_LOCKED",
+        { retryAfterSeconds: attemptInfo.remainingSeconds },
       );
     }
     if (attemptInfo.remainingAttempts <= 2) {

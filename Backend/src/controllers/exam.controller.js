@@ -153,7 +153,7 @@ const parseExamFile = async (req, res) => {
 const getParseExamJobStatus = async (req, res) => {
   try {
     const data = aiExamParserService.getParseExamJob(req.params.jobId, req.user.userID);
-    res.status(data.status === "processing" ? 202 : 200).json({
+    res.status(200).json({
       success: true,
       data,
     });

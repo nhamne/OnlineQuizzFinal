@@ -5,11 +5,11 @@ const { verifyFileMagicBytes } = require("../helpers/fileSignature");
 
 /**
  * Nhận dạng đề thi từ file CHỈ bằng Gemini AI (tuyệt đối không dùng bộ tách chuỗi dự phòng).
- * - Tối ưu tốc độ: ưu tiên dòng Flash-Lite / Flash tốc độ cao, tắt thinking (thinkingBudget: 0)
- *   và đặt timeout riêng cho từng model để không bị treo 1 model làm đứt kết nối Cloudflare/Render.
- * - Hỗ trợ Hybrid Sync + Async Job Polling: nếu AI xong trong 12 giây thì trả kết quả ngay;
- *   nếu đề dài/file ảnh nặng cần thêm thời gian thì trả jobId (HTTP 202) để Frontend hỏi thăm mỗi 2 giây,
- *   triệt tiêu hoàn toàn lỗi "Failed to fetch" do proxy Cloudflare/Render cắt kết nối dài.
+ * - Tối ưu tốc độ: ưu tiên dòng Gemini 3.5 / 3.0 Flash-Lite & Flash tốc độ cao, giới hạn thinking
+ *   (MINIMAL / LOW / budget 0) và đặt timeout riêng cho từng model để tự động đổi model nhanh.
+ * - Kiến trúc Async Job tức thời (HTTP 202 + Polling HTTP 200 JSON): POST /api/exams/parse-file
+ *   chỉ kiểm tra tệp (<15ms) rồi trả jobId ngay lập tức; kết quả (kể cả thông báo lỗi chi tiết từ Gemini)
+ *   luôn trả về qua JSON HTTP 200 để proxy Cloudflare/Render không bao giờ cắt kết nối hay nuốt CORS header thành lỗi 502.
  */
 
 const VALID_LEVELS = ["Dễ", "Trung bình", "Khó", "Rất khó"];
@@ -17,12 +17,13 @@ const VALID_LEVELS = ["Dễ", "Trung bình", "Khó", "Rất khó"];
 const GEMINI_TOTAL_BUDGET_MS = 110000;
 const GEMINI_PER_CALL_TEXT_TIMEOUT_MS = 28000;
 const GEMINI_PER_CALL_BINARY_TIMEOUT_MS = 45000;
-const INITIAL_SYNC_WAIT_MS = 12000;
-const PARSE_JOB_TTL_MS = 10 * 60 * 1000; // lưu kết quả job tối đa 10 phút
+const INITIAL_SYNC_WAIT_MS = 0;
+const PARSE_JOB_TTL_MS = 10 * 60 * 1000; // lưu job đang chạy tối đa 10 phút
+const COMPLETED_JOB_RETENTION_MS = 60 * 1000; // giữ kết quả 60s sau lần đọc đầu để chống rớt mạng khi poll
 const MAX_ACTIVE_JOBS = 200;
 
 const GEMINI_MODELS_CACHE_TTL_MS = 60 * 60 * 1000; // 1 giờ
-const GEMINI_MAX_OUTPUT_TOKENS = 8192;
+const GEMINI_MAX_OUTPUT_TOKENS = 16384;
 const MAX_CHUNK_CHARS = 12000;
 const MAX_CHUNKS = 8;
 const MAX_BINARY_FILE_BYTES = 14 * 1024 * 1024;
@@ -30,13 +31,13 @@ const GEMINI_CONCURRENCY = 3;
 
 const STATIC_MODEL_FALLBACKS = [
   "gemini-3.5-flash-lite",
-  "gemini-flash-lite-latest",
   "gemini-3.5-flash",
   "gemini-3-flash",
+  "gemini-flash-lite-latest",
   "gemini-flash-latest",
 ];
 
-// Loại các model chuyên dụng và dòng Pro (chậm, dễ timeout)
+// Loại các model chuyên dụng và dòng Pro / Thinking chuyên sâu (chậm, dễ timeout)
 const EXCLUDED_MODEL_SUBSTRINGS = [
   "embedding",
   "aqa",
@@ -51,19 +52,22 @@ const EXCLUDED_MODEL_SUBSTRINGS = [
   "live",
   "-pro",
   "gemma",
+  "thinking",
 ];
 
 let cachedDiscoveredModels = { fingerprint: "", fetchedAt: 0, models: [] };
-// model -> "budget0" | "minimal" | "off"
+// model -> "minimal" | "low" | "budget0" | "off"
 const modelThinkingMode = new Map();
 
-// jobId -> { teacherId, status: 'processing'|'completed'|'failed', result, error, createdAt }
+// jobId -> { teacherId, status: 'processing'|'completed'|'failed', result, errorMessage, createdAt, expiresAt }
 const parseJobs = new Map();
 
 const pruneParseJobs = () => {
   const now = Date.now();
   for (const [id, job] of parseJobs.entries()) {
-    if (now - job.createdAt > PARSE_JOB_TTL_MS) {
+    const expiredByRead = job.expiresAt && now > job.expiresAt;
+    const expiredByTtl = now - job.createdAt > PARSE_JOB_TTL_MS;
+    if (expiredByRead || expiredByTtl) {
       parseJobs.delete(id);
     }
   }
@@ -293,14 +297,25 @@ class GeminiError extends Error {
   }
 }
 
+const sanitizeDiagnosticText = (msg) =>
+  String(msg || "")
+    .replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED_KEY]")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 220);
+
 const isApiKeyProblem = (err) =>
   err instanceof GeminiError &&
   (err.status === 401 ||
     err.status === 403 ||
-    (err.status === 400 && /api[\s_-]?key|API_KEY_INVALID|permission/i.test(err.message)));
+    (err.status === 400 &&
+      /api[\s_-]?key|API_KEY_INVALID|permission|credential|leaked|expired|referer|ip address/i.test(
+        err.message,
+      )));
 
 /**
- * Ưu tiên các model Flash-Lite và Flash thế hệ mới nhất (nhanh 2–6 giây, quota cao, không bị nghẽn thinking).
+ * Ưu tiên các model Gemini 3.5 / 3.0 Flash-Lite và Flash thế hệ mới nhất theo khuyến nghị của Google AI Studio
+ * (các tài khoản Google AI Studio mới đã ngừng cấp gemini-2.0/2.5). Các alias không gắn số phiên bản được xếp sau 3.x.
  */
 const scoreGeminiModelName = (shortName) => {
   const lower = String(shortName || "").toLowerCase();
@@ -308,23 +323,24 @@ const scoreGeminiModelName = (shortName) => {
   if (EXCLUDED_MODEL_SUBSTRINGS.some((bad) => lower.includes(bad))) return -1;
   if (!lower.includes("flash")) return -1;
 
+  if (lower === "gemini-flash-lite-latest") return 560;
+  if (lower === "gemini-flash-latest") return 540;
+
   let score = 100;
   const verMatch = lower.match(/^gemini-(\d+)(?:\.(\d+))?/);
-  if (verMatch) {
-    const major = Number(verMatch[1]) || 0;
-    const minor = Number(verMatch[2]) || 0;
-    // Loại hẳn dòng 1.x / 2.0 đã ngừng hỗ trợ cho key mới
-    if (major < 2 || (major === 2 && minor === 0)) return -1;
-    score += major * 100 + minor * 10;
-  }
+  if (!verMatch) return -1;
 
-  // Ưu tiên cao cho flash-lite (phản hồi chỉ 2–5 giây cho tác vụ bóc tách JSON)
-  if (lower === "gemini-flash-lite-latest") score += 460;
-  else if (lower === "gemini-flash-latest") score += 390;
+  const major = Number(verMatch[1]) || 0;
+  const minor = Number(verMatch[2]) || 0;
+  // Loại hẳn dòng 1.x / 2.0 đã ngừng hỗ trợ
+  if (major < 2 || (major === 2 && minor === 0)) return -1;
 
-  if (lower.includes("-flash-lite")) score += 45;
-  if (lower.includes("-preview") || lower.includes("-exp")) score -= 10;
-  if (/-\d{3}$|-\d{2}-\d{2}$/.test(lower)) score -= 25;
+  score += major * 200 + minor * 20;
+
+  if (lower.includes("-flash-lite")) score += 35;
+  if (lower.includes("-preview")) score -= 10;
+  if (lower.includes("-exp")) score -= 20;
+  if (/-\d{3}$|-\d{2}-\d{2}$/.test(lower)) score -= 15;
   return score;
 };
 
@@ -339,13 +355,36 @@ const discoverAvailableGeminiModels = async (apiKey) => {
     return cachedDiscoveredModels.models;
   }
 
+  let res;
   try {
-    const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=100", {
+    res = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=100", {
       method: "GET",
       headers: { "x-goog-api-key": apiKey },
       signal: AbortSignal.timeout(7000),
     });
-    if (!res.ok) return [];
+  } catch {
+    return [];
+  }
+
+  if (!res.ok) {
+    let apiMessage = "";
+    try {
+      const errBody = await res.json();
+      apiMessage = errBody?.error?.message || "";
+    } catch {
+      apiMessage = "";
+    }
+    const candidateErr = new GeminiError(
+      sanitizeDiagnosticText(apiMessage) || `HTTP ${res.status}`,
+      res.status,
+    );
+    if (isApiKeyProblem(candidateErr)) {
+      throw candidateErr;
+    }
+    return [];
+  }
+
+  try {
     const data = await res.json();
     const rawModels = Array.isArray(data?.models) ? data.models : [];
 
@@ -362,7 +401,7 @@ const discoverAvailableGeminiModels = async (apiKey) => {
       .sort((a, b) => b.score - a.score)
       .map((item) => item.name);
 
-    const unique = Array.from(new Set(ranked)).slice(0, 5);
+    const unique = Array.from(new Set(ranked)).slice(0, 6);
     if (unique.length > 0) {
       cachedDiscoveredModels = { fingerprint, fetchedAt: now, models: unique };
     }
@@ -373,12 +412,21 @@ const discoverAvailableGeminiModels = async (apiKey) => {
 };
 
 const buildThinkingConfig = (mode) => {
-  if (mode === "budget0") return { thinkingConfig: { thinkingBudget: 0 } };
   if (mode === "minimal") return { thinkingConfig: { thinkingLevel: "MINIMAL" } };
+  if (mode === "low") return { thinkingConfig: { thinkingLevel: "LOW" } };
+  if (mode === "budget0") return { thinkingConfig: { thinkingBudget: 0 } };
   return {};
 };
 
-const postGemini = async ({ apiKey, model, parts, deadlineAt, perCallTimeoutMs, thinkingMode }) => {
+const postGemini = async ({
+  apiKey,
+  model,
+  parts,
+  deadlineAt,
+  perCallTimeoutMs,
+  thinkingMode,
+  maxOutputTokens = GEMINI_MAX_OUTPUT_TOKENS,
+}) => {
   const remainingBudget = deadlineAt - Date.now();
   if (remainingBudget < 3000) {
     const timeoutErr = new Error("Hết thời gian chờ Gemini AI");
@@ -396,7 +444,7 @@ const postGemini = async ({ apiKey, model, parts, deadlineAt, perCallTimeoutMs, 
       contents: [{ role: "user", parts }],
       generationConfig: {
         temperature: 0.1,
-        maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS,
+        maxOutputTokens,
         responseMimeType: "application/json",
         ...buildThinkingConfig(thinkingMode),
       },
@@ -412,10 +460,23 @@ const postGemini = async ({ apiKey, model, parts, deadlineAt, perCallTimeoutMs, 
     } catch {
       apiMessage = await response.text().catch(() => "");
     }
-    throw new GeminiError(
-      String(apiMessage).slice(0, 220) || `HTTP ${response.status}`,
-      response.status,
-    );
+    const cleanMsg = sanitizeDiagnosticText(apiMessage) || `HTTP ${response.status}`;
+    if (
+      response.status === 400 &&
+      maxOutputTokens > 8192 &&
+      /max_output_tokens|maxOutputTokens/i.test(cleanMsg)
+    ) {
+      return await postGemini({
+        apiKey,
+        model,
+        parts,
+        deadlineAt,
+        perCallTimeoutMs,
+        thinkingMode,
+        maxOutputTokens: 8192,
+      });
+    }
+    throw new GeminiError(cleanMsg, response.status);
   }
 
   const payload = await response.json();
@@ -432,16 +493,29 @@ const postGemini = async ({ apiKey, model, parts, deadlineAt, perCallTimeoutMs, 
       .join("\n")
       .trim() || "";
   if (!candidateText) {
-    throw new GeminiError("Gemini không trả về nội dung nhận dạng", 502);
+    const finishReason = payload?.candidates?.[0]?.finishReason || "EMPTY";
+    throw new GeminiError(`Gemini không trả về nội dung nhận dạng (${finishReason})`, 502);
   }
 
-  const { data, truncated } = extractJsonFromGeminiText(candidateText);
-  return { questions: normalizeAiQuestions(data?.questions || data), truncated };
+  let parsed;
+  try {
+    parsed = extractJsonFromGeminiText(candidateText);
+  } catch (jsonErr) {
+    throw new GeminiError(jsonErr.message || "Phản hồi AI không phải JSON hợp lệ", 502);
+  }
+  return {
+    questions: normalizeAiQuestions(parsed.data?.questions || parsed.data),
+    truncated: parsed.truncated,
+  };
 };
 
 const callGeminiSingleRequest = async (args) => {
   const cachedMode = modelThinkingMode.get(args.model);
-  const modesToTry = cachedMode ? [cachedMode] : ["budget0", "minimal", "off"];
+  const isGemini3Plus = /^gemini-3(?:\.|-)/i.test(String(args.model || ""));
+  const defaultModes = isGemini3Plus
+    ? ["minimal", "low", "budget0", "off"]
+    : ["budget0", "minimal", "low", "off"];
+  const modesToTry = cachedMode ? [cachedMode] : defaultModes;
 
   let lastErr = null;
   for (const mode of modesToTry) {
@@ -455,7 +529,9 @@ const callGeminiSingleRequest = async (args) => {
         mode !== "off" &&
         err instanceof GeminiError &&
         err.status === 400 &&
-        /thinking|generation_config|unknown name|invalid/i.test(err.message) &&
+        /thinking|generation_config|generationConfig|unknown name|not supported|invalid/i.test(
+          err.message,
+        ) &&
         !isApiKeyProblem(err);
 
       if (isThinkingConfigRejected) {
@@ -524,7 +600,7 @@ const callGeminiExtractor = async ({ mimeType, base64Data, text }) => {
   const discovered = await discoverAvailableGeminiModels(apiKey);
   const candidateModels = Array.from(
     new Set([...(envModel ? [envModel] : []), ...discovered, ...STATIC_MODEL_FALLBACKS]),
-  ).slice(0, 4);
+  ).slice(0, 6);
 
   const prompt = buildGeminiPrompt();
 
@@ -612,6 +688,8 @@ const extractDocxText = async (buffer) => {
 
 // ---------------------------------------------------------------------------
 // Chuyển lỗi kỹ thuật -> thông báo dễ hiểu cho người dùng
+// (Tuyệt đối KHÔNG dùng mã 502 / 503 / 504 để proxy Cloudflare/Render không bao giờ
+// hiểu nhầm là sập gateway và ghi đè trang lỗi làm mất CORS header)
 // ---------------------------------------------------------------------------
 
 const toApiError = (err) => {
@@ -619,14 +697,15 @@ const toApiError = (err) => {
 
   if (err?.name === "TimeoutError" || err?.name === "AbortError") {
     return new ApiError(
-      504,
+      422,
       "Gemini AI phản hồi quá lâu nên chưa nhận dạng kịp. Vui lòng thử lại, hoặc chia nhỏ đề / dùng tệp nhẹ hơn.",
     );
   }
   if (isApiKeyProblem(err)) {
+    const detail = sanitizeDiagnosticText(err?.message);
     return new ApiError(
-      502,
-      "GEMINI_API_KEY trên máy chủ không hợp lệ hoặc chưa được cấp quyền. Vui lòng kiểm tra lại key trong Google AI Studio và biến môi trường.",
+      422,
+      `GEMINI_API_KEY trên máy chủ không hợp lệ, bị thu hồi hoặc chưa được cấp quyền${detail ? ` (${detail})` : ""}. Vui lòng tạo API key mới trong Google AI Studio và cập nhật biến GEMINI_API_KEY trên Render.`,
     );
   }
   if (err instanceof GeminiError) {
@@ -638,26 +717,32 @@ const toApiError = (err) => {
     }
     if (err.status === 404) {
       return new ApiError(
-        502,
-        "Không tìm thấy model Gemini khả dụng cho API key này. Hãy để trống biến GEMINI_MODEL để hệ thống tự chọn model mới nhất.",
+        422,
+        `Không tìm thấy model Gemini khả dụng cho API key này (${sanitizeDiagnosticText(err.message)}). Hãy xóa biến GEMINI_MODEL trên Render để hệ thống tự chọn model 3.5 mới nhất.`,
       );
     }
-    return new ApiError(502, `Gemini AI chưa nhận dạng được tệp: ${err.message}`);
+    return new ApiError(422, `Gemini AI chưa nhận dạng được tệp: ${sanitizeDiagnosticText(err.message)}`);
   }
   if (
     err instanceof TypeError ||
     /fetch failed|ENOTFOUND|ECONN|network/i.test(String(err?.message))
   ) {
     return new ApiError(
-      502,
-      "Máy chủ không kết nối được tới Gemini AI. Vui lòng thử lại sau ít phút.",
+      422,
+      "Máy chủ không kết nối được tới Google Gemini AI. Vui lòng thử lại sau ít phút.",
+    );
+  }
+  if (/zip|central directory|corrupted|docx/i.test(String(err?.message))) {
+    return new ApiError(
+      400,
+      "Không thể đọc cấu trúc tệp Word (.docx). Vui lòng mở tệp trong Word và lưu lại chuẩn .docx hoặc xuất sang PDF.",
     );
   }
   if (err instanceof SyntaxError || /JSON/i.test(String(err?.message))) {
-    return new ApiError(502, "Gemini AI trả về dữ liệu không đọc được. Vui lòng thử lại.");
+    return new ApiError(422, "Gemini AI trả về dữ liệu không đọc được. Vui lòng thử lại.");
   }
   console.error("Lỗi nhận dạng đề thi:", err);
-  return new ApiError(500, "Không thể nhận dạng tệp đề thi. Vui lòng thử lại.");
+  return new ApiError(422, "Không thể nhận dạng tệp đề thi bằng Gemini AI. Vui lòng thử lại.");
 };
 
 // ---------------------------------------------------------------------------
@@ -694,8 +779,8 @@ const prepareExamInput = ({ fileName, mimeType, base64Data }) => {
 
   if (!String(process.env.GEMINI_API_KEY || "").trim()) {
     throw new ApiError(
-      503,
-      "Chức năng tạo đề từ file bắt buộc dùng Gemini AI nhưng máy chủ chưa cấu hình GEMINI_API_KEY. Vui lòng liên hệ quản trị viên.",
+      422,
+      "Chức năng tạo đề từ file bắt buộc dùng Gemini AI nhưng máy chủ chưa cấu hình GEMINI_API_KEY. Vui lòng kiểm tra biến môi trường GEMINI_API_KEY trên Render.",
     );
   }
 
@@ -719,22 +804,23 @@ const prepareExamInput = ({ fileName, mimeType, base64Data }) => {
   return { ext, cleanBase64, buffer, isBinaryForAi, normalizedMime };
 };
 
-const runExtractionFromPrepared = async ({
-  ext,
-  cleanBase64,
-  buffer,
-  isBinaryForAi,
-  normalizedMime,
-}) => {
+const runExtractionFromPrepared = async (prepared) => {
+  const { ext, isBinaryForAi, normalizedMime } = prepared;
   try {
     let aiResult;
     if (isBinaryForAi) {
-      aiResult = await callGeminiExtractor({ mimeType: normalizedMime, base64Data: cleanBase64 });
+      const b64 = prepared.cleanBase64;
+      prepared.buffer = null;
+      prepared.cleanBase64 = "";
+      aiResult = await callGeminiExtractor({ mimeType: normalizedMime, base64Data: b64 });
     } else {
+      const rawBuffer = prepared.buffer;
+      prepared.buffer = null;
+      prepared.cleanBase64 = "";
       const text =
         ext === "docx"
-          ? await extractDocxText(buffer)
-          : cleanExtractedText(buffer.toString("utf-8"));
+          ? await extractDocxText(rawBuffer)
+          : cleanExtractedText(rawBuffer.toString("utf-8"));
       if (text.replace(/<\/?[bu]>/g, "").trim().length < 10) {
         throw new ApiError(
           400,
@@ -779,10 +865,10 @@ const parseUploadedExamFile = async (input) => {
 };
 
 /**
- * Chế độ Hybrid cho HTTP API qua Cloudflare/Render:
- * - Chờ tối đa INITIAL_SYNC_WAIT_MS (12 giây): nếu Gemini xong kịp thì trả kết quả ngay (status="completed").
- * - Nếu quá 12 giây vẫn đang xử lý thì trả sớm HTTP 202 kèm { status: "processing", jobId } để tránh
- *   proxy cắt kết nối gây lỗi "Failed to fetch" trên trình duyệt.
+ * Chế độ Async Job cho HTTP API qua Cloudflare/Render:
+ * - Mặc định syncWaitMs = 0: trả ngay HTTP 202 kèm { status: "processing", jobId } trong <15ms
+ *   để kết nối POST upload giải phóng lập tức, không bao giờ bị proxy cắt thành 502 Bad Gateway.
+ * - Tác vụ Gemini AI chạy nền qua setImmediate; kết quả hoặc lỗi được lấy qua GET /parse-file/jobs/:jobId.
  */
 const startOrCompleteParseExamJob = async (
   input,
@@ -797,23 +883,44 @@ const startOrCompleteParseExamJob = async (
     teacherId: Number(teacherId),
     status: "processing",
     result: null,
-    error: null,
+    errorMessage: null,
+    errorStatus: null,
     createdAt: Date.now(),
+    expiresAt: null,
   };
   parseJobs.set(jobId, job);
 
-  const taskPromise = runExtractionFromPrepared(prepared)
-    .then((result) => {
-      job.status = "completed";
-      job.result = result;
-      return { done: true, result };
-    })
-    .catch((apiErr) => {
-      job.status = "failed";
-      job.error = apiErr instanceof ApiError ? apiErr : toApiError(apiErr);
-      return { done: true, error: job.error };
-    });
+  const executeBackgroundJob = () =>
+    runExtractionFromPrepared(prepared)
+      .then((result) => {
+        job.status = "completed";
+        job.result = result;
+        return { done: true, result };
+      })
+      .catch((rawErr) => {
+        const apiErr = rawErr instanceof ApiError ? rawErr : toApiError(rawErr);
+        job.status = "failed";
+        job.errorMessage =
+          apiErr.message || "Gemini AI chưa nhận dạng được tệp đề thi. Vui lòng thử lại.";
+        job.errorStatus = apiErr.statusCode || 422;
+        console.error(`[AIExamParser][Job ${jobId}] Failed:`, job.errorMessage);
+        return { done: true, error: apiErr };
+      });
 
+  if (!syncWaitMs || syncWaitMs <= 0) {
+    setImmediate(() => {
+      executeBackgroundJob();
+    });
+    return {
+      completed: false,
+      data: {
+        status: "processing",
+        jobId,
+      },
+    };
+  }
+
+  const taskPromise = executeBackgroundJob();
   let waitTimer = null;
   const timeoutPromise = new Promise((resolve) => {
     waitTimer = setTimeout(() => resolve({ done: false }), syncWaitMs);
@@ -844,18 +951,27 @@ const getParseExamJob = (jobId, teacherId) => {
   const id = typeof jobId === "string" ? jobId.trim() : "";
   const job = parseJobs.get(id);
   if (!job || job.teacherId !== Number(teacherId)) {
-    throw new ApiError(404, "Phiên nhận dạng đề thi không tồn tại hoặc đã hết hạn. Vui lòng tải lại tệp.");
+    throw new ApiError(
+      404,
+      "Phiên nhận dạng đề thi không tồn tại hoặc đã hết hạn (máy chủ vừa khởi động lại). Vui lòng chọn lại tệp để nhận dạng.",
+    );
   }
 
   if (job.status === "processing") {
     return { status: "processing", jobId: id };
   }
 
-  // Xóa ngay sau khi client lấy kết quả cuối để giải phóng RAM
-  parseJobs.delete(id);
+  // Giữ kết quả trong 60s sau lần đọc đầu để nếu gói tin mạng bị rớt thì lần poll kế tiếp vẫn nhận được kết quả
+  if (!job.expiresAt) {
+    job.expiresAt = Date.now() + COMPLETED_JOB_RETENTION_MS;
+  }
 
   if (job.status === "failed") {
-    throw job.error || new ApiError(502, "Gemini AI chưa nhận dạng được tệp. Vui lòng thử lại.");
+    return {
+      status: "failed",
+      jobId: id,
+      message: job.errorMessage || "Gemini AI chưa nhận dạng được tệp. Vui lòng thử lại.",
+    };
   }
 
   return job.result;

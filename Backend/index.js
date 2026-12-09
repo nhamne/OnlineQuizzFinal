@@ -28,7 +28,7 @@ app.set("trust proxy", TRUST_PROXY_HOPS);
 
 const allowedOrigins = (process.env.FRONTEND_URL || "http://localhost:5173")
   .split(",")
-  .map((o) => o.trim())
+  .map((o) => o.trim().replace(/\/+$/, ""))
   .filter(Boolean);
 
 app.use(
@@ -57,7 +57,8 @@ app.use(
 app.use(
   cors({
     origin: (origin, callback) => {
-      if (!origin || allowedOrigins.includes(origin)) {
+      const normalizedOrigin = typeof origin === "string" ? origin.trim().replace(/\/+$/, "") : "";
+      if (!normalizedOrigin || allowedOrigins.includes(normalizedOrigin)) {
         return callback(null, true);
       }
       return callback(new Error("Origin không được phép bởi chính sách CORS"));
@@ -166,6 +167,9 @@ app.use((err, req, res, next) => {
 });
 
 const PORT = Number(process.env.PORT) || 3000;
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`Server is running on port ${PORT}`);
 });
+// Giữ kết nối keep-alive lâu hơn ngưỡng pool ~60s của Render/Cloudflare Proxy để tránh lỗi 502 Bad Gateway ngẫu nhiên
+server.keepAliveTimeout = 65000;
+server.headersTimeout = 66000;

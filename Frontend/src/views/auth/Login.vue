@@ -43,8 +43,14 @@
         Đăng nhập để tiếp tục làm việc của bạn
       </p>
 
-      <!-- Thông báo lỗi -->
-      <div v-if="errorMessage" class="mt-4 p-3 text-sm text-red-600 bg-red-100 rounded-lg">
+      <!-- Thông báo khóa tạm đếm ngược real-time hoặc lỗi thông thường -->
+      <div
+        v-if="lockout.isLocked.value"
+        class="mt-4 p-3 text-sm text-red-700 bg-red-100 border border-red-200 rounded-lg font-medium tabular-nums"
+      >
+        {{ lockout.liveMessage.value }}
+      </div>
+      <div v-else-if="errorMessage" class="mt-4 p-3 text-sm text-red-600 bg-red-100 rounded-lg">
         {{ errorMessage }}
       </div>
 
@@ -82,26 +88,6 @@
           </button>
         </div>
 
-        <!-- Đồng ý tuân thủ Điều khoản & Chính sách bảo mật -->
-        <div class="mt-3.5 flex items-start gap-2.5">
-          <input
-            id="login-accept-policy"
-            v-model="acceptedPolicy"
-            type="checkbox"
-            class="mt-1 w-4 h-4 shrink-0 cursor-pointer accent-[#0369A1]"
-          />
-          <label for="login-accept-policy" class="text-xs sm:text-sm text-[#475569] leading-relaxed select-none cursor-pointer">
-            Tôi cam kết tuân thủ
-            <button
-              type="button"
-              @click.stop.prevent="isTermsModalOpen = true"
-              class="text-[#0369A1] font-semibold hover:underline cursor-pointer"
-            >
-              Điều khoản & Chính sách bảo mật
-            </button>
-          </label>
-        </div>
-
         <TurnstileWidget
           ref="loginTurnstileRef"
           v-model="loginCaptchaToken"
@@ -110,7 +96,7 @@
         />
 
         <button
-          :disabled="isLoading || isGoogleLoading"
+          :disabled="isLoading || isGoogleLoading || lockout.isLocked.value"
           class="flex items-center justify-center gap-1 w-full mt-5 py-3.5 rounded-xl text-white font-semibold bg-[#0369A1] hover:bg-[#005380] transition-colors duration-300 disabled:opacity-50 disabled:cursor-not-allowed"
           type="submit"
         >
@@ -161,6 +147,18 @@
           Đăng ký ngay
         </router-link>
       </div>
+
+      <p class="mt-3.5 text-center text-xs text-[#64748B] leading-relaxed">
+        Bằng việc đăng nhập, bạn đồng ý tuân thủ
+        <button
+          type="button"
+          @click="isTermsModalOpen = true"
+          class="text-[#0369A1] font-medium hover:underline cursor-pointer"
+        >
+          Điều khoản & Chính sách bảo mật
+        </button>
+        của hệ thống.
+      </p>
 
       <div class="mt-5 text-[#9298a0] uppercase text-xs tracking-widest text-center">
         Nền tảng thi trực tuyến
@@ -302,7 +300,7 @@
     <!-- Popup Điều khoản & Chính sách bảo mật -->
     <TermsPolicyModal
       v-model="isTermsModalOpen"
-      @agree="handleAgreeTerms"
+      readonly
     />
   </div>
 </template>
@@ -318,6 +316,7 @@ import TurnstileWidget from '@/components/custom/TurnstileWidget.vue'
 import { validatePasswordByRole } from '@/utils/passwordPolicy'
 import { loadGoogleGsiScript } from '@/utils/googleGsi'
 import { isTurnstileEnabled } from '@/utils/turnstile'
+import { useLockoutCountdown } from '@/utils/lockoutCountdown'
 import { type Ref, inject, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
@@ -336,10 +335,10 @@ const savedRememberedEmail = localStorage.getItem('remembered_email') || ''
 const email = ref(savedRememberedEmail)
 const password = ref('')
 const rememberMe = ref(Boolean(savedRememberedEmail))
-const acceptedPolicy = ref(false)
 const isTermsModalOpen = ref(false)
 
 const errorMessage = ref('')
+const lockout = useLockoutCountdown()
 const isLoading = ref(false)
 const isGoogleLoading = ref(false)
 const loginCaptchaToken = ref('')
@@ -367,29 +366,23 @@ const showToast = (
 
 const currentRole = inject<Ref<'student' | 'teacher'>>('authrole')
 
+watch(email, (nextEmail) => {
+  lockout.clearIfEmailChanged(nextEmail)
+})
+
 if (currentRole) {
   watch(currentRole, () => {
     email.value = ''
     password.value = ''
     errorMessage.value = ''
+    lockout.stop()
     loginTurnstileRef.value?.reset()
   })
 }
 
-const handleAgreeTerms = () => {
-  acceptedPolicy.value = true
-  if (errorMessage.value.includes('Điều khoản')) {
-    errorMessage.value = ''
-  }
-}
-
 const handleLogin = async () => {
+  if (lockout.isLocked.value) return
   errorMessage.value = ''
-  if (!acceptedPolicy.value) {
-    errorMessage.value =
-      'Vui lòng tích chọn cam kết tuân thủ Điều khoản & Chính sách bảo mật trước khi đăng nhập.'
-    return
-  }
   if (isTurnstileEnabled && !loginCaptchaToken.value) {
     errorMessage.value = 'Vui lòng hoàn tất xác minh bảo mật (CAPTCHA) trước khi đăng nhập.'
     return
@@ -432,13 +425,16 @@ const handleLogin = async () => {
       localStorage.removeItem('remembered_email')
     }
     authStore.setAuth(data.user, data.token, rememberMe.value)
+    lockout.stop()
     if (data.user.role === 'teacher') {
       router.push('/teacher/dashboard')
     } else if (data.user.role === 'student') {
       router.push('/student/dashboard')
     }
   } catch (error: any) {
-    errorMessage.value = error.message
+    if (!lockout.startFromError(error, email.value)) {
+      errorMessage.value = error.message
+    }
     loginTurnstileRef.value?.reset()
   } finally {
     isLoading.value = false
@@ -481,11 +477,6 @@ const handleVerifyTeacher2FA = async () => {
 
 const handleGoogleLogin = async () => {
   errorMessage.value = ''
-  if (!acceptedPolicy.value) {
-    errorMessage.value =
-      'Vui lòng tích chọn cam kết tuân thủ Điều khoản & Chính sách bảo mật trước khi đăng nhập.'
-    return
-  }
   const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
   if (!clientId) {
     errorMessage.value =
