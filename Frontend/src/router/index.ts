@@ -303,10 +303,14 @@ router.beforeEach(async (to) => {
   let token = authStore.token
   let user = authStore.user
 
-  // Chỉ gọi single-flight /api/auth/refresh khi vào route cần xác thực (authRequired === true)
-  // và bộ nhớ RAM (Pinia store) chưa có phiên (VD: sau khi F5 hoặc mở tab mới).
-  // Tuyệt đối không gọi refresh trên các trang công khai (/auth/login, /auth/register) để tránh 401 thừa.
-  if (authRequired && (!token || !user)) {
+  // Gọi single-flight /api/auth/refresh khi:
+  // 1) Vào route cần xác thực (authRequired === true) mà RAM chưa có phiên (VD: F5), HOẶC
+  // 2) Mở tab mới / quay lại tên miền gốc khi trình duyệt đang có dấu hiệu phiên đăng nhập (hasSessionHint === true)
+  //    để tự khôi phục phiên từ HttpOnly Cookie và chuyển thẳng vào Dashboard.
+  // Khách chưa đăng nhập (hasSessionHint === false) vào /auth/login sẽ KHÔNG gọi refresh -> 0 lỗi 401 thừa.
+  const shouldRestoreSession = authRequired || authStore.hasSessionHint()
+
+  if (shouldRestoreSession && (!token || !user)) {
     try {
       const refreshed = await refreshSessionSingleFlight()
       if (refreshed?.token && refreshed?.user) {

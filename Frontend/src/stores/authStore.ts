@@ -21,6 +21,8 @@ export interface UserData {
     weakPasswordIssues?: string[];
 }
 
+const SESSION_HINT_KEY = 'oq_session_hint';
+
 const purgeLegacyAuthStorage = () => {
     try {
         localStorage.removeItem('user');
@@ -32,10 +34,30 @@ const purgeLegacyAuthStorage = () => {
     }
 };
 
+const writeSessionHint = (active: boolean) => {
+    try {
+        if (active) {
+            localStorage.setItem(SESSION_HINT_KEY, '1');
+        } else {
+            localStorage.removeItem(SESSION_HINT_KEY);
+        }
+    } catch {
+        // Bỏ qua nếu trình duyệt chặn truy cập Web Storage
+    }
+};
+
+const readSessionHint = (): boolean => {
+    try {
+        return localStorage.getItem(SESSION_HINT_KEY) === '1';
+    } catch {
+        return false;
+    }
+};
+
 //khởi tạo store có mã định danh id là user_store
 export const useAuthStore = defineStore('user_store', () => {
     // Xóa sạch token/user cũ nếu từng tồn tại trong Web Storage; giữ Access Token & thông tin phiên thuần in-memory
-    // và khôi phục an toàn sau mỗi lần tải lại trang bằng HttpOnly Cookie refreshToken
+    // và khôi phục an toàn sau mỗi lần tải lại trang / mở tab mới bằng HttpOnly Cookie refreshToken
     purgeLegacyAuthStorage();
 
     const user = ref<UserData | null>(null);
@@ -47,6 +69,7 @@ export const useAuthStore = defineStore('user_store', () => {
         token.value = newtoken;
         resetSessionRefreshState();
         purgeLegacyAuthStorage();
+        writeSessionHint(true);
     }
 
     const setToken = (newToken: string) => {
@@ -74,12 +97,15 @@ export const useAuthStore = defineStore('user_store', () => {
         user.value = null;
         token.value = null;
         purgeLegacyAuthStorage();
+        writeSessionHint(false);
         try {
             localStorage.removeItem('remembered_email');
         } catch {
             // ignore
         }
     }
+
+    const hasSessionHint = () => readSessionHint();
 
     const triggerAccountLocked = (message?: string): number | null => {
         if (accountLockedModal.value.isOpen) return null;
@@ -116,6 +142,7 @@ export const useAuthStore = defineStore('user_store', () => {
         setToken,
         updateUser,
         reset,
+        hasSessionHint,
         triggerAccountLocked,
         closeAccountLockedModal,
         isLoggedIn,
