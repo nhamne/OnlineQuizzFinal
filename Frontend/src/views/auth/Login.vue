@@ -1,5 +1,7 @@
 <template>
-  <div class="w-[50%]">
+  <div
+    class="w-full max-w-[440px] bg-white lg:bg-transparent rounded-2xl lg:rounded-none p-5 sm:p-8 lg:p-0 shadow-sm lg:shadow-none border border-slate-200/80 lg:border-none"
+  >
     <Teleport to="body">
       <ToastMessage
         v-model="toastState.isOpen"
@@ -17,7 +19,7 @@
       ></div>
       <button
         type="button"
-        class="text-base py-3 flex items-center w-1/2 justify-center z-10 font-semibold"
+        class="text-sm sm:text-base py-2.5 sm:py-3 flex items-center w-1/2 justify-center z-10 font-semibold cursor-pointer"
         @click="currentRole = 'student'"
         :class="currentRole === 'student' ? 'text-[#0369A1]' : 'text-[#536D91]'"
       >
@@ -25,7 +27,7 @@
       </button>
       <button
         type="button"
-        class="text-base py-3 flex items-center w-1/2 justify-center z-10 font-semibold"
+        class="text-sm sm:text-base py-2.5 sm:py-3 flex items-center w-1/2 justify-center z-10 font-semibold cursor-pointer"
         @click="currentRole = 'teacher'"
         :class="currentRole === 'teacher' ? 'text-[#0369A1]' : 'text-[#536D91]'"
       >
@@ -34,10 +36,12 @@
     </div>
 
     <div class="w-full">
-      <h1 class="mt-8 font-semibold text-3xl text-[#001e2f]">
+      <h1 class="mt-6 sm:mt-8 font-semibold text-2xl sm:text-3xl text-[#001e2f]">
         {{ currentRole === 'teacher' ? 'Giáo viên' : 'Học sinh' }} đăng nhập
       </h1>
-      <p class="text-[#334155] mt-2">Đăng nhập để tiếp tục làm việc của bạn</p>
+      <p class="text-sm sm:text-base text-[#334155] mt-1.5 sm:mt-2">
+        Đăng nhập để tiếp tục làm việc của bạn
+      </p>
 
       <!-- Thông báo lỗi -->
       <div v-if="errorMessage" class="mt-4 p-3 text-sm text-red-600 bg-red-100 rounded-lg">
@@ -58,7 +62,7 @@
           ></Input>
         </div>
 
-        <div class="flex items-center justify-between mt-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 mt-4">
           <label for="remember" class="flex items-center gap-2 cursor-pointer select-none">
             <input
               v-model="rememberMe"
@@ -271,7 +275,8 @@ import PasswordStrengthMeter from '@/components/custom/PasswordStrengthMeter.vue
 import Popup from '@/components/custom/Popup.vue'
 import ToastMessage from '@/components/custom/ToastMessage.vue'
 import { validatePasswordByRole } from '@/utils/passwordPolicy'
-import { type Ref, inject, ref, watch } from 'vue'
+import { loadGoogleGsiScript } from '@/utils/googleGsi'
+import { type Ref, inject, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   forgotPasswordApi,
@@ -404,7 +409,7 @@ const handleVerifyTeacher2FA = async () => {
   }
 }
 
-const handleGoogleLogin = () => {
+const handleGoogleLogin = async () => {
   errorMessage.value = ''
   const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
   if (!clientId) {
@@ -413,15 +418,17 @@ const handleGoogleLogin = () => {
     return
   }
 
-  const googleObj = (window as any).google
-  if (!googleObj?.accounts?.oauth2) {
-    errorMessage.value =
-      'Thư viện Google Sign-In chưa tải xong. Vui lòng kiểm tra kết nối mạng và thử lại.'
-    return
-  }
-
   isGoogleLoading.value = true
   try {
+    const googleObj = (window as any).google?.accounts?.oauth2
+      ? (window as any).google
+      : await loadGoogleGsiScript()
+    if (!googleObj?.accounts?.oauth2) {
+      throw new Error(
+        'Thư viện Google Sign-In chưa tải xong. Vui lòng kiểm tra kết nối mạng và thử lại.',
+      )
+    }
+
     const tokenClient = googleObj.accounts.oauth2.initTokenClient({
       client_id: clientId,
       scope: 'openid email profile',
@@ -544,4 +551,9 @@ const handleForgotSubmit = async () => {
     }
   }
 }
+onMounted(() => {
+  if (import.meta.env.VITE_GOOGLE_CLIENT_ID) {
+    loadGoogleGsiScript().catch(() => {})
+  }
+})
 </script>

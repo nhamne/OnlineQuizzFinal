@@ -32,6 +32,17 @@ const allowedOrigins = (process.env.FRONTEND_URL || "http://localhost:5173")
 
 app.use(
   helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'none'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"],
+        frameAncestors: ["'none'"],
+        imgSrc: ["'self'", "data:"],
+        objectSrc: ["'none'"],
+      },
+    },
+    frameguard: { action: "deny" },
     crossOriginResourcePolicy: { policy: "cross-origin" },
     hsts: {
       maxAge: 31536000,
@@ -95,6 +106,14 @@ app.get("/api/health", async (req, res) => {
   }
 });
 
+// Ngăn trình duyệt/proxy lưu cache dữ liệu API cá nhân & đề thi
+app.use("/api", (req, res, next) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  res.setHeader("Pragma", "no-cache");
+  res.setHeader("Expires", "0");
+  next();
+});
+
 // Bảo vệ toàn bộ /api bằng Rate Limiter & Application WAF
 app.use("/api", globalApiLimiter, wafGuard);
 
@@ -108,6 +127,14 @@ app.use("/api/teacher", teacherRouter);
 app.use("/api/student", studentRouter);
 app.use("/api/admin", adminRouter);
 app.use("/api/reports", reportRouter);
+
+// Custom 404 JSON handler (ngăn Express 5 tự ghi đè CSP thành "default-src 'none'" thiếu frame-ancestors/form-action/base-uri)
+app.use((req, res) => {
+  return res.status(404).json({
+    success: false,
+    message: "Không tìm thấy tài nguyên yêu cầu.",
+  });
+});
 
 // Xử lý lỗi chung từ middleware (PayloadTooLarge 413, JSON sai cú pháp, CORS...)
 app.use((err, req, res, next) => {

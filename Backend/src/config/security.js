@@ -27,10 +27,20 @@ const parseTrustProxyHops = () => {
   return parsed;
 };
 
+const parseCookieSameSite = () => {
+  const raw = String(process.env.COOKIE_SAME_SITE || "").trim().toLowerCase();
+  if (raw === "strict" || raw === "lax" || raw === "none") {
+    return raw;
+  }
+  // Mặc định dùng "lax" vì Frontend (nguyenthithuynham.id.vn) và Backend (api.nguyenthithuynham.id.vn) cùng 1 site
+  return "lax";
+};
+
 const JWT_SECRET = resolveJwtSecret("JWT_SECRET", "123123");
 const JWT_REFRESH_SECRET = resolveJwtSecret("JWT_REFRESH_SECRET", "refresh_123123");
 const TRUST_PROXY_HOPS = parseTrustProxyHops();
 const REQUIRE_ADMIN_2FA = String(process.env.REQUIRE_ADMIN_2FA || "").trim().toLowerCase() === "true";
+const COOKIE_SAME_SITE = parseCookieSameSite();
 
 module.exports = {
   isProduction,
@@ -38,4 +48,5 @@ module.exports = {
   JWT_REFRESH_SECRET,
   TRUST_PROXY_HOPS,
   REQUIRE_ADMIN_2FA,
+  COOKIE_SAME_SITE,
 };

@@ -6,13 +6,12 @@
 const ApiError = require("../helpers/apiError");
 const authService = require("../services/auth.service");
 const { writeAuditLog } = require("../services/auditLog.service");
-
-const isProduction = process.env.NODE_ENV === "production";
+const { isProduction, COOKIE_SAME_SITE } = require("../config/security");
 
 const buildRefreshCookieOptions = (rememberMe = false) => ({
   httpOnly: true,
-  sameSite: isProduction ? "none" : "lax",
-  secure: isProduction,
+  sameSite: COOKIE_SAME_SITE,
+  secure: isProduction || COOKIE_SAME_SITE === "none",
   ...(rememberMe ? { maxAge: 30 * 24 * 60 * 60 * 1000 } : {}),
 });
 
@@ -160,8 +159,8 @@ const logout = async (req, res) => {
 
     res.clearCookie("refreshToken", {
       httpOnly: true,
-      sameSite: isProduction ? "none" : "lax",
-      secure: isProduction,
+      sameSite: COOKIE_SAME_SITE,
+      secure: isProduction || COOKIE_SAME_SITE === "none",
     });
 
     writeAuditLog({
