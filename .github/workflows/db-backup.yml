@@ -2,8 +2,8 @@ name: Encrypted PostgreSQL Backup (3-2-1 Multi-Cloud)
 
 on:
   schedule:
-    # Chạy tự động hằng ngày đúng 00:00 sáng giờ Việt Nam (17:00 UTC ngày hôm trước)
-    - cron: "0 17 * * *"
+    # Chạy tự động hằng ngày lúc 05:07 sáng giờ Việt Nam (22:07 UTC) — dùng phút lẻ (:07) tránh nghẽn đầu giờ của GitHub Actions
+    - cron: "7 22 * * *"
   workflow_dispatch:
 
 permissions:
