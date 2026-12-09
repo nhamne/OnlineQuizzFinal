@@ -1,5 +1,6 @@
 import { API_BASE } from '@/api/config'
-import { logoutApi, refreshTokenApi } from '@/api/auth.api'
+import { logoutApi } from '@/api/auth.api'
+import { refreshSessionSingleFlight } from '@/api/sessionRefresh'
 import { useAuthStore } from '@/stores/authStore'
 
 let activeController: AbortController | null = null
@@ -9,8 +10,9 @@ let connectedUserId: number | null = null
 let reconnectAttempt = 0
 let listenersAttached = false
 
-const BASE_RECONNECT_DELAY_MS = 2000
-const MAX_RECONNECT_DELAY_MS = 10000
+const BASE_RECONNECT_DELAY_MS = 3000
+const MAX_RECONNECT_DELAY_MS = 60000
+const RATE_LIMIT_MIN_DELAY_MS = 60000
 
 const clearReconnectTimer = () => {
   if (reconnectTimer) {
@@ -41,7 +43,7 @@ export const handleForceAccountLocked = (message?: string) => {
   }
 }
 
-const scheduleReconnect = () => {
+const scheduleReconnect = (overrideDelayMs?: number) => {
   if (!isRunning) return
   const authStore = useAuthStore()
   if (!authStore.token || authStore.accountLockedModal.isOpen) {
@@ -50,11 +52,15 @@ const scheduleReconnect = () => {
   }
 
   clearReconnectTimer()
-  const delay = Math.min(
+  const computedDelay = Math.min(
     BASE_RECONNECT_DELAY_MS * Math.pow(2, reconnectAttempt),
     MAX_RECONNECT_DELAY_MS,
   )
-  reconnectAttempt = Math.min(reconnectAttempt + 1, 4)
+  const delay =
+    typeof overrideDelayMs === 'number' && Number.isFinite(overrideDelayMs) && overrideDelayMs > 0
+      ? Math.max(overrideDelayMs, BASE_RECONNECT_DELAY_MS)
+      : computedDelay
+  reconnectAttempt = Math.min(reconnectAttempt + 1, 5)
 
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null
@@ -118,12 +124,16 @@ const connectLoop = async () => {
       signal: controller.signal,
     })
 
-    // Access token hết hạn -> thử làm mới 1 lần
+    // Access token hết hạn -> dùng chung single-flight refresh 1 lần duy nhất
     if (response.status === 401 && isRunning) {
       try {
-        const refreshed = await refreshTokenApi()
+        const refreshed = await refreshSessionSingleFlight()
         if (refreshed?.token && isRunning) {
-          authStore.setToken(refreshed.token)
+          if (refreshed.user) {
+            authStore.setAuth(refreshed.user, refreshed.token)
+          } else {
+            authStore.setToken(refreshed.token)
+          }
           response = await fetch(`${API_BASE}/auth/session-events`, {
             method: 'GET',
             credentials: 'include',
@@ -139,9 +149,15 @@ const connectLoop = async () => {
           handleForceAccountLocked(err.message)
           return
         }
+        // Dừng ngay khi refresh trả 401/403 để không phát sinh thêm request lặp
         stopSessionEventStream()
         return
       }
+    }
+
+    if (response.status === 401) {
+      stopSessionEventStream()
+      return
     }
 
     if (response.status === 403) {
@@ -150,7 +166,18 @@ const connectLoop = async () => {
         handleForceAccountLocked(body.message)
         return
       }
-      scheduleReconnect()
+      // Không retry vô hạn khi không còn quyền truy cập
+      stopSessionEventStream()
+      return
+    }
+
+    if (response.status === 429) {
+      const retryAfterHeader = Number(response.headers.get('Retry-After'))
+      const waitMs =
+        Number.isFinite(retryAfterHeader) && retryAfterHeader > 0
+          ? retryAfterHeader * 1000
+          : RATE_LIMIT_MIN_DELAY_MS
+      scheduleReconnect(waitMs)
       return
     }
 

@@ -7,6 +7,7 @@ const { verifyTurnstile } = require("../middlewares/turnstile.middleware");
 const {
   authBruteForceLimiter,
   registerLimiter,
+  sseStreamLimiter,
 } = require("../middlewares/security.middleware");
 
 router.post("/register", registerLimiter, verifyTurnstile, authController.register);
@@ -15,7 +16,7 @@ router.post("/login/2fa", authBruteForceLimiter, authController.verifyLogin2FA);
 router.post("/google", authController.googleLogin);
 router.post("/refresh", authController.refresh);
 router.post("/logout", authController.logout);
-router.get("/session-events", verifyToken, authController.sessionEventsStream);
+router.get("/session-events", sseStreamLimiter, verifyToken, authController.sessionEventsStream);
 router.post("/forgot-password", authBruteForceLimiter, verifyTurnstile, authController.forgotPassword);
 router.post("/reset-password", authBruteForceLimiter, authController.resetPassword);
 

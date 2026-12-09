@@ -153,7 +153,7 @@ const refresh = async (req, res) => {
       user: result.user,
     });
   } catch (error) {
-    if (error instanceof ApiError && error.code === "ACCOUNT_LOCKED") {
+    if (error instanceof ApiError && (error.code === "ACCOUNT_LOCKED" || error.statusCode === 403)) {
       res.clearCookie("refreshToken", {
         httpOnly: true,
         sameSite: COOKIE_SAME_SITE,

@@ -64,6 +64,7 @@ app.use(
       return callback(new Error("Origin không được phép bởi chính sách CORS"));
     },
     credentials: true,
+    exposedHeaders: ["Retry-After"],
   }),
 );
 

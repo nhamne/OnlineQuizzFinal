@@ -1,25 +1,7 @@
 import router from '@/router'
 import { useAuthStore } from '@/stores/authStore'
-import { handleForceAccountLocked } from '@/utils/sessionEvents'
-import { refreshTokenApi } from './auth.api'
-
-let refreshPromise: Promise<string> | null = null
-
-const getFreshAccessToken = async (): Promise<string> => {
-  if (!refreshPromise) {
-    refreshPromise = refreshTokenApi()
-      .then((data) => {
-        if (!data?.token) {
-          throw new Error('Không nhận được Access Token mới')
-        }
-        return data.token as string
-      })
-      .finally(() => {
-        refreshPromise = null
-      })
-  }
-  return refreshPromise
-}
+import { handleForceAccountLocked, stopSessionEventStream } from '@/utils/sessionEvents'
+import { refreshSessionSingleFlight } from './sessionRefresh'
 
 const checkAccountLockedResponse = async (response: Response) => {
   if (response.status !== 403) return
@@ -56,9 +38,13 @@ export const fetchWithAuth = async (url: string, options: RequestInit = {}) => {
 
   if (response.status === 401) {
     try {
-      const newAccessToken = await getFreshAccessToken()
-      authStore.setToken(newAccessToken)
-      response = await executeFetch(newAccessToken)
+      const refreshed = await refreshSessionSingleFlight()
+      if (refreshed.user) {
+        authStore.setAuth(refreshed.user, refreshed.token)
+      } else {
+        authStore.setToken(refreshed.token)
+      }
+      response = await executeFetch(refreshed.token)
       await checkAccountLockedResponse(response)
     } catch (error: any) {
       if (error?.code === 'ACCOUNT_LOCKED') {
@@ -69,8 +55,13 @@ export const fetchWithAuth = async (url: string, options: RequestInit = {}) => {
       if (authStore.accountLockedModal.isOpen) {
         throw new Error(authStore.accountLockedModal.message || 'Tài khoản của bạn đã bị khóa.')
       }
+      const isAdminPath = router.currentRoute.value.path.startsWith('/admin')
+      const loginTarget = isAdminPath ? '/auth/system-admin/login' : '/auth/login'
+      stopSessionEventStream()
       authStore.reset()
-      router.push('/auth/login')
+      if (router.currentRoute.value.path !== loginTarget) {
+        router.push(loginTarget)
+      }
       throw new Error('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại')
     }
   }

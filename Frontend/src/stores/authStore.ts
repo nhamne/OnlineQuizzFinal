@@ -1,6 +1,7 @@
 import { defineStore } from "pinia";
 
 import { computed, ref } from 'vue';
+import { resetSessionRefreshState } from '@/api/sessionRefresh';
 
 // định nghĩa kiểu dữ liệu (typescript)
 export interface UserData {
@@ -20,58 +21,41 @@ export interface UserData {
     weakPasswordIssues?: string[];
 }
 
+const purgeLegacyAuthStorage = () => {
+    try {
+        localStorage.removeItem('user');
+        localStorage.removeItem('token');
+        sessionStorage.removeItem('user');
+        sessionStorage.removeItem('token');
+    } catch {
+        // Bỏ qua nếu trình duyệt chặn truy cập Web Storage
+    }
+};
+
 //khởi tạo store có mã định danh id là user_store
 export const useAuthStore = defineStore('user_store', () => {
-    const getStoredUser = (): UserData | null => {
-        const raw = localStorage.getItem('user') || sessionStorage.getItem('user');
-        if (!raw) return null;
-        try {
-            return JSON.parse(raw);
-        } catch {
-            return null;
-        }
-    };
+    // Xóa sạch token/user cũ nếu từng tồn tại trong Web Storage; giữ Access Token & thông tin phiên thuần in-memory
+    // và khôi phục an toàn sau mỗi lần tải lại trang bằng HttpOnly Cookie refreshToken
+    purgeLegacyAuthStorage();
 
-    const getStoredToken = (): string | null => {
-        return localStorage.getItem('token') || sessionStorage.getItem('token') || null;
-    };
+    const user = ref<UserData | null>(null);
+    const token = ref<string | null>(null);
 
-    // khởi tạo state (hỗ trợ cả localStorage khi ghi nhớ đăng nhập và sessionStorage khi không ghi nhớ)
-    const user = ref<UserData | null>(getStoredUser());
-    const token = ref<string | null>(getStoredToken());
-
-    // khởi tạo action
-    const setAuth = (newUser: UserData, newtoken: string, rememberMe = true) => {
+    // khởi tạo action (giữ tham số rememberMe để tương thích chữ ký hàm; thời hạn cookie do Backend HttpOnly quản lý)
+    const setAuth = (newUser: UserData, newtoken: string, _rememberMe = true) => {
         user.value = newUser;
         token.value = newtoken;
-        const targetStorage = rememberMe ? localStorage : sessionStorage;
-        const otherStorage = rememberMe ? sessionStorage : localStorage;
-
-        otherStorage.removeItem('user');
-        otherStorage.removeItem('token');
-
-        targetStorage.setItem('user', JSON.stringify(newUser));
-        targetStorage.setItem('token', newtoken);
+        resetSessionRefreshState();
+        purgeLegacyAuthStorage();
     }
 
     const setToken = (newToken: string) => {
         token.value = newToken;
-        if (localStorage.getItem('token') !== null) {
-            localStorage.setItem('token', newToken);
-        } else {
-            sessionStorage.setItem('token', newToken);
-        }
     }
 
     const updateUser = (partial: Partial<UserData>) => {
         if (!user.value) return;
-        const nextUser: UserData = { ...user.value, ...partial };
-        user.value = nextUser;
-        if (localStorage.getItem('user') !== null) {
-            localStorage.setItem('user', JSON.stringify(nextUser));
-        } else if (sessionStorage.getItem('user') !== null) {
-            sessionStorage.setItem('user', JSON.stringify(nextUser));
-        }
+        user.value = { ...user.value, ...partial };
     }
 
     // trạng thái hộp thoại cảnh báo khi bị quản trị viên khóa tài khoản real-time
@@ -89,11 +73,12 @@ export const useAuthStore = defineStore('user_store', () => {
     const reset = () => {
         user.value = null;
         token.value = null;
-        localStorage.removeItem('user');
-        localStorage.removeItem('token');
-        localStorage.removeItem('remembered_email');
-        sessionStorage.removeItem('user');
-        sessionStorage.removeItem('token');
+        purgeLegacyAuthStorage();
+        try {
+            localStorage.removeItem('remembered_email');
+        } catch {
+            // ignore
+        }
     }
 
     const triggerAccountLocked = (message?: string): number | null => {

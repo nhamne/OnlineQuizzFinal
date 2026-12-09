@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import { refreshTokenApi } from '@/api/auth.api'
+import { refreshSessionSingleFlight } from '@/api/sessionRefresh'
 import { useAuthStore } from '@/stores/authStore'
 
 import TeacherLayout from '@/layouts/TeacherLayout.vue'
@@ -295,36 +295,29 @@ const router = createRouter({
   ],
 })
 
-let hasAttemptedSessionBootstrap = false
-
 router.beforeEach(async (to) => {
   const authStore = useAuthStore()
   const publicPages = ['/auth/login', '/auth/register', '/auth/system-admin/login']
   const authRequired = !publicPages.includes(to.path)
 
-  let token = authStore.token || localStorage.getItem('token') || sessionStorage.getItem('token')
+  let token = authStore.token
   let user = authStore.user
-  if (!user) {
-    const userString = localStorage.getItem('user') || sessionStorage.getItem('user')
-    try {
-      user = userString ? JSON.parse(userString) : null
-    } catch {
-      user = null
-    }
-  }
 
-  // Nếu mở tab mới mà sessionStorage trống nhưng cookie HttpOnly refreshToken vẫn còn hợp lệ -> tự khôi phục phiên
-  if ((!token || !user) && !hasAttemptedSessionBootstrap) {
-    hasAttemptedSessionBootstrap = true
+  // Chỉ gọi single-flight /api/auth/refresh khi vào route cần xác thực (authRequired === true)
+  // và bộ nhớ RAM (Pinia store) chưa có phiên (VD: sau khi F5 hoặc mở tab mới).
+  // Tuyệt đối không gọi refresh trên các trang công khai (/auth/login, /auth/register) để tránh 401 thừa.
+  if (authRequired && (!token || !user)) {
     try {
-      const refreshed = await refreshTokenApi()
+      const refreshed = await refreshSessionSingleFlight()
       if (refreshed?.token && refreshed?.user) {
-        authStore.setAuth(refreshed.user, refreshed.token, false)
+        authStore.setAuth(refreshed.user, refreshed.token)
         token = refreshed.token
         user = refreshed.user
       }
     } catch {
-      // Không có cookie refreshToken hợp lệ -> tiếp tục kiểm tra đăng nhập bình thường
+      authStore.reset()
+      token = null
+      user = null
     }
   }
 

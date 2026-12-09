@@ -2,12 +2,36 @@ const rateLimit = require("express-rate-limit");
 const { writeAuditLog } = require("../services/auditLog.service");
 const { GEO_BLOCK_MODE, GEO_ALLOWED_COUNTRIES } = require("../config/security");
 
+const allowedCorsOrigins = (process.env.FRONTEND_URL || "http://localhost:5173")
+  .split(",")
+  .map((o) => o.trim().replace(/\/+$/, ""))
+  .filter(Boolean);
+
+/**
+ * Đảm bảo mọi phản hồi lỗi 429 đều giữ đầy đủ CORS header (Access-Control-Allow-Origin,
+ * Access-Control-Allow-Credentials, Access-Control-Expose-Headers: Retry-After) cho Origin hợp lệ.
+ */
+const ensureCorsHeadersOnRateLimit = (req, res, retryAfterSeconds = 60) => {
+  const rawOrigin = typeof req.headers?.origin === "string" ? req.headers.origin.trim() : "";
+  const normalizedOrigin = rawOrigin.replace(/\/+$/, "");
+  if (normalizedOrigin && allowedCorsOrigins.includes(normalizedOrigin)) {
+    res.setHeader("Access-Control-Allow-Origin", rawOrigin);
+    res.setHeader("Access-Control-Allow-Credentials", "true");
+    res.setHeader("Access-Control-Expose-Headers", "Retry-After");
+    res.vary?.("Origin");
+  }
+  res.setHeader("Retry-After", String(retryAfterSeconds));
+};
+
 const globalApiLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 phút
   max: 240,
   standardHeaders: "draft-8",
   legacyHeaders: false,
+  // Kênh SSE /api/auth/session-events dùng bộ giới hạn riêng (sseStreamLimiter) để tránh bị ảnh hưởng bởi burst API thường
+  skip: (req) => req.path === "/auth/session-events",
   handler: (req, res) => {
+    ensureCorsHeadersOnRateLimit(req, res, 60);
     writeAuditLog({
       action: "rate_limit_exceeded",
       resource: req.originalUrl?.slice(0, 60) || "api",
@@ -22,6 +46,27 @@ const globalApiLimiter = rateLimit({
   },
 });
 
+const sseStreamLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 phút
+  max: 60,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  handler: (req, res) => {
+    ensureCorsHeadersOnRateLimit(req, res, 60);
+    writeAuditLog({
+      action: "rate_limit_exceeded",
+      resource: "auth:session-events",
+      status: "blocked",
+      req,
+      detail: "Vượt ngưỡng 60 lượt kết nối SSE/phút tại GET /api/auth/session-events",
+    });
+    res.status(429).json({
+      success: false,
+      message: "Kết nối đồng bộ phiên quá nhiều lần. Vui lòng thử lại sau 1 phút.",
+    });
+  },
+});
+
 const authBruteForceLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 phút
   max: 15,
@@ -29,6 +74,7 @@ const authBruteForceLimiter = rateLimit({
   standardHeaders: "draft-8",
   legacyHeaders: false,
   handler: (req, res) => {
+    ensureCorsHeadersOnRateLimit(req, res, 15 * 60);
     writeAuditLog({
       actorEmail: typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : null,
       action: "rate_limit_exceeded",
@@ -50,6 +96,7 @@ const registerLimiter = rateLimit({
   standardHeaders: "draft-8",
   legacyHeaders: false,
   handler: (req, res) => {
+    ensureCorsHeadersOnRateLimit(req, res, 60 * 60);
     writeAuditLog({
       actorEmail: typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : null,
       action: "rate_limit_exceeded",
@@ -195,6 +242,7 @@ const geoGuard = (req, res, next) => {
 
 module.exports = {
   globalApiLimiter,
+  sseStreamLimiter,
   authBruteForceLimiter,
   registerLimiter,
   geoGuard,
