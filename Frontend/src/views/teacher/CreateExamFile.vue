@@ -112,13 +112,11 @@
           class="mt-3 text-[11px] sm:text-xs text-gray-600 bg-blue-50/70 border border-blue-100 rounded-xl px-3.5 py-2.5 space-y-1 leading-relaxed"
         >
           <div>
-            <strong>Định dạng trong file:</strong>
-            <code class="text-primary font-bold">Câu 1: [Khó] ...</code> kèm đáp án
-            <code class="text-primary font-bold">*A.</code> (hoặc bảng
-            <code class="text-primary font-bold">Đáp án: 1.A 2.B</code>).
+            <strong>AI nhận dạng linh hoạt:</strong> Tự động đọc hiểu đề thi từ PDF, Word, TXT hoặc ảnh chụp
+            <strong>không bắt buộc theo khuôn mẫu cố định</strong> (tự bỏ qua tiêu đề, nhận diện đáp án in đậm, gạch chân, dấu <code class="text-primary font-bold">*</code>, bảng đáp án hoặc gợi ý đáp án nếu file chưa đánh dấu).
           </div>
           <div class="flex flex-wrap items-center gap-1">
-            <strong>Mức độ hỗ trợ:</strong>
+            <strong>Mức độ tùy chọn:</strong>
             <code
               class="px-1.5 py-0.5 rounded bg-white border border-blue-200 text-green-700 font-semibold"
               >[Dễ]</code
@@ -135,7 +133,7 @@
               class="px-1.5 py-0.5 rounded bg-white border border-blue-200 text-red-700 font-semibold"
               >[Rất khó]</code
             >
-            <span class="text-gray-500">(không ghi mặc định là Dễ)</span>
+            <span class="text-gray-500">(không ghi AI sẽ tự đánh giá)</span>
           </div>
         </div>
 
@@ -227,6 +225,45 @@
           </div>
         </div>
 
+        <!-- Trạng thái bộ nhận dạng & cảnh báo từ AI / hệ thống -->
+        <div v-if="parseEngineLabel || parseWarnings.length > 0" class="mt-3 space-y-2">
+          <div
+            v-if="parseEngineLabel"
+            class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs font-medium"
+            :class="
+              parseEngine === 'gemini-ai'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-amber-50 border-amber-200 text-amber-800'
+            "
+          >
+            <div class="flex items-center gap-1.5 min-w-0">
+              <Icon :name="parseEngine === 'gemini-ai' ? 'magic' : 'warning'" size="15" class="shrink-0" />
+              <span class="truncate">{{ parseEngineLabel }}</span>
+            </div>
+            <span
+              class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase shrink-0"
+              :class="
+                parseEngine === 'gemini-ai'
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-amber-200/80 text-amber-900'
+              "
+            >
+              {{ parseEngine === 'gemini-ai' ? 'AI Tự do' : 'Nội bộ' }}
+            </span>
+          </div>
+          <div
+            v-if="parseWarnings.length > 0"
+            class="px-3 py-2 rounded-xl bg-amber-50/70 border border-amber-200/80 text-[11px] sm:text-xs text-amber-900 space-y-1"
+          >
+            <div v-for="(warn, wIdx) in parseWarnings.slice(0, 4)" :key="wIdx" class="leading-relaxed">
+              • {{ warn }}
+            </div>
+            <div v-if="parseWarnings.length > 4" class="text-[11px] text-amber-700 font-medium">
+              ... và {{ parseWarnings.length - 4 }} lưu ý khác.
+            </div>
+          </div>
+        </div>
+
         <!-- Thanh chia điểm nhanh -->
         <div
           v-if="parsedQuestion.length > 0"
@@ -277,7 +314,16 @@
               class="bg-gray-50/80 p-4 rounded-xl border border-gray-200 space-y-2.5"
             >
               <div class="flex items-center justify-between gap-2">
-                <div class="font-bold text-sm text-blue">Câu {{ item.number || index + 1 }}:</div>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <div class="font-bold text-sm text-blue">Câu {{ item.number || index + 1 }}:</div>
+                  <span
+                    v-if="!item.hasExplicitCorrect"
+                    class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-semibold"
+                    title="File không đánh dấu sẵn đáp án đúng — hãy kiểm tra hoặc click vào đáp án đúng"
+                  >
+                    {{ parseEngine === 'gemini-ai' ? 'AI gợi ý đáp án' : 'Kiểm tra đáp án' }}
+                  </span>
+                </div>
                 <div class="flex items-center gap-2">
                   <div
                     class="flex items-center gap-1 bg-white border border-gray-200 rounded-lg px-2 py-0.5"
@@ -418,7 +464,9 @@ const message = ref<string>('')
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const selecetedFile = ref<File | null>(null)
 const isParsingFile = ref<boolean>(false)
+const parseEngine = ref<string>('')
 const parseEngineLabel = ref<string>('')
+const parseWarnings = ref<string[]>([])
 const isOpenToastMessage = ref<boolean>(false)
 
 const showToast = (
@@ -507,7 +555,9 @@ const processFile = async (file: File) => {
   }
 
   selecetedFile.value = file
+  parseEngine.value = ''
   parseEngineLabel.value = ''
+  parseWarnings.value = []
   isParsingFile.value = true
 
   try {
@@ -519,7 +569,9 @@ const processFile = async (file: File) => {
       preferAi: true,
     })
 
+    parseEngine.value = parsed.engine || ''
     parseEngineLabel.value = parsed.engineLabel || ''
+    parseWarnings.value = Array.isArray(parsed.warnings) ? parsed.warnings : []
     lockedPointIds.value.clear()
     const nextQuestions: ParsedQuestion[] = (parsed.questions || []).map((q) => ({ ...q }))
     distributePointsEvenly(nextQuestions, totalScore.value)
@@ -533,7 +585,9 @@ const processFile = async (file: File) => {
       showToast(
         'warning',
         'Không nhận diện được câu hỏi',
-        'Vui lòng kiểm tra lại định dạng đề thi trong tệp (Câu 1: ... A. ... B. ... C. ... D. ...).',
+        parsed.aiConfigured
+          ? 'AI chưa tìm thấy câu hỏi trắc nghiệm rõ ràng trong tệp này. Vui lòng kiểm tra lại nội dung tệp.'
+          : 'Máy chủ chưa gắn GEMINI_API_KEY nên bộ đọc nội bộ chưa bóc được bố cục tệp này. Hãy cấu hình GEMINI_API_KEY hoặc dùng bố cục rõ ràng hơn.',
       )
     } else {
       showToast(
