@@ -61,7 +61,7 @@
           >
           <Input
             v-model="password"
-            placeholder="≥ 8 ký tự gồm chữ hoa, thường, số, ký tự đặc biệt"
+            placeholder="≥ 12 ký tự gồm chữ hoa, thường, số, ký tự đặc biệt"
             variant="password"
             type="password"
             class="w-full"
@@ -74,11 +74,32 @@
           >
           <Input
             v-model="confirmPassword"
-            placeholder="••••••••"
+            placeholder="••••••••••••"
             variant="password"
             type="password"
             class="w-full"
           ></Input>
+        </div>
+
+        <!-- Đồng ý Điều khoản & Chính sách bảo mật -->
+        <div class="mt-4 flex items-start gap-2.5">
+          <input
+            id="register-accept-policy"
+            v-model="acceptedPolicy"
+            type="checkbox"
+            class="mt-1 w-4 h-4 shrink-0 cursor-pointer accent-[#0369A1]"
+          />
+          <label for="register-accept-policy" class="text-xs sm:text-sm text-[#475569] leading-relaxed select-none cursor-pointer">
+            Tôi đã đọc và đồng ý tuân thủ
+            <button
+              type="button"
+              @click.stop.prevent="isTermsModalOpen = true"
+              class="text-[#0369A1] font-semibold hover:underline cursor-pointer"
+            >
+              Điều khoản & Chính sách bảo mật
+            </button>
+            của hệ thống <span class="text-red-500">*</span>
+          </label>
         </div>
 
         <TurnstileWidget
@@ -180,6 +201,12 @@
         </div>
       </template>
     </Popup>
+
+    <!-- Popup Điều khoản & Chính sách bảo mật -->
+    <TermsPolicyModal
+      v-model="isTermsModalOpen"
+      @agree="handleAgreeTerms"
+    />
   </div>
 </template>
 
@@ -188,6 +215,7 @@ import Icon from '@/components/custom/Icon.vue'
 import Input from '@/components/custom/Input.vue'
 import PasswordStrengthMeter from '@/components/custom/PasswordStrengthMeter.vue'
 import Popup from '@/components/custom/Popup.vue'
+import TermsPolicyModal from '@/components/custom/TermsPolicyModal.vue'
 import ToastMessage from '@/components/custom/ToastMessage.vue'
 import TurnstileWidget from '@/components/custom/TurnstileWidget.vue'
 import { validatePasswordByRole } from '@/utils/passwordPolicy'
@@ -205,6 +233,8 @@ const fullName = ref('')
 const email = ref('')
 const password = ref('')
 const confirmPassword = ref('')
+const acceptedPolicy = ref(false)
+const isTermsModalOpen = ref(false)
 const isLoading = ref(false)
 const isGoogleLoading = ref(false)
 const errorMessage = ref('')
@@ -229,7 +259,19 @@ if (currentRole) {
   })
 }
 
+const handleAgreeTerms = () => {
+  acceptedPolicy.value = true
+  if (errorMessage.value.includes('Điều khoản')) {
+    errorMessage.value = ''
+  }
+}
+
 const handleRegister = async () => {
+  if (!acceptedPolicy.value) {
+    errorMessage.value =
+      'Vui lòng đọc và tích chọn đồng ý tuân thủ Điều khoản & Chính sách bảo mật trước khi đăng ký.'
+    return
+  }
   const pwdError = validatePasswordByRole(password.value, currentRole?.value || 'student')
   if (pwdError) {
     errorMessage.value = pwdError
@@ -253,6 +295,7 @@ const handleRegister = async () => {
       fullName.value,
       currentRole?.value || 'student',
       registerCaptchaToken.value || undefined,
+      acceptedPolicy.value,
     )
     isOpenToastMessage.value = true
     router.push('/auth/login')
@@ -266,6 +309,11 @@ const handleRegister = async () => {
 
 const handleGoogleRegister = async () => {
   errorMessage.value = ''
+  if (!acceptedPolicy.value) {
+    errorMessage.value =
+      'Vui lòng đọc và tích chọn đồng ý tuân thủ Điều khoản & Chính sách bảo mật trước khi tiếp tục.'
+    return
+  }
   const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
   if (!clientId) {
     errorMessage.value =

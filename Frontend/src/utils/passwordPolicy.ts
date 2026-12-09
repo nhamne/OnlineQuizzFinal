@@ -4,11 +4,12 @@ export interface PasswordCheckRule {
   passed: boolean
 }
 
-export const getPasswordPolicyRules = (password: string, role = 'student'): PasswordCheckRule[] => {
+export const MIN_PASSWORD_LENGTH = 12
+
+export const getPasswordPolicyRules = (password: string, _role = 'student'): PasswordCheckRule[] => {
   const pwd = String(password || '')
-  const minLen = role === 'admin' ? 12 : 8
   return [
-    { key: 'len', label: `≥ ${minLen} ký tự`, passed: pwd.length >= minLen },
+    { key: 'len', label: `≥ ${MIN_PASSWORD_LENGTH} ký tự`, passed: pwd.length >= MIN_PASSWORD_LENGTH },
     { key: 'upper', label: 'Chữ hoa (A-Z)', passed: /[A-Z]/.test(pwd) },
     { key: 'lower', label: 'Chữ thường (a-z)', passed: /[a-z]/.test(pwd) },
     { key: 'digit', label: 'Chữ số (0-9)', passed: /\d/.test(pwd) },

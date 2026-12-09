@@ -48,6 +48,12 @@ const register = async (userData) => {
   const password = typeof userData?.password === "string" ? userData.password : "";
   const role = userData?.role === "teacher" ? "teacher" : "student";
 
+  if (userData?.acceptedPolicy !== true) {
+    throw new ApiError(
+      400,
+      "Vui lòng đọc và tích chọn đồng ý tuân thủ Điều khoản & Chính sách bảo mật trước khi đăng ký",
+    );
+  }
   if (!fullName || !email || !password) {
     throw new ApiError(400, "Vui lòng nhập đầy đủ họ tên, email và mật khẩu");
   }

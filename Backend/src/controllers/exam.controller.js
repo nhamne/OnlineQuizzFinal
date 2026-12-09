@@ -133,15 +133,29 @@ const duplicateExam = async (req, res) => {
 
 const parseExamFile = async (req, res) => {
   try {
-    const result = await aiExamParserService.parseUploadedExamFile({
-      fileName: req.body?.fileName,
-      mimeType: req.body?.mimeType,
-      base64Data: req.body?.base64Data,
-      preferAi: req.body?.preferAi !== false,
-    });
-    res.status(200).json({
+    const outcome = await aiExamParserService.startOrCompleteParseExamJob(
+      {
+        fileName: req.body?.fileName,
+        mimeType: req.body?.mimeType,
+        base64Data: req.body?.base64Data,
+      },
+      req.user.userID,
+    );
+    res.status(outcome.completed ? 200 : 202).json({
       success: true,
-      data: result,
+      data: outcome.data,
+    });
+  } catch (error) {
+    handleControllerError(res, error);
+  }
+};
+
+const getParseExamJobStatus = async (req, res) => {
+  try {
+    const data = aiExamParserService.getParseExamJob(req.params.jobId, req.user.userID);
+    res.status(data.status === "processing" ? 202 : 200).json({
+      success: true,
+      data,
     });
   } catch (error) {
     handleControllerError(res, error);
@@ -155,6 +169,7 @@ module.exports = {
   createExam,
   createExamFromBank,
   parseExamFile,
+  getParseExamJobStatus,
   updateExam,
   deleteExam,
   bulkDeleteExams,

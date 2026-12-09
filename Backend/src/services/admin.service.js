@@ -274,7 +274,7 @@ const resetUserPassword = async (userId, newPassword) => {
     finalPassword = newPassword.trim();
     validatePasswordByRole(finalPassword, user.role);
   } else {
-    finalPassword = `Qz@${crypto.randomBytes(4).toString("hex")}9`;
+    finalPassword = `Qz@${crypto.randomBytes(5).toString("hex")}9`;
   }
 
   const hashedPassword = await bcrypt.hash(finalPassword, 10);

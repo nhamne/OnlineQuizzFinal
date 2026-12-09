@@ -58,11 +58,7 @@
             v-model="newPassword"
             variant="password"
             type="password"
-            :placeholder="
-              userRole === 'admin'
-                ? '≥ 12 ký tự (hoa, thường, số, ký tự đặc biệt)'
-                : '≥ 8 ký tự (hoa, thường, số, ký tự đặc biệt)'
-            "
+            placeholder="≥ 12 ký tự (hoa, thường, số, ký tự đặc biệt)"
           />
           <PasswordStrengthMeter :password="newPassword" :role="userRole" />
         </div>

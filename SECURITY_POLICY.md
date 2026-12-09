@@ -10,7 +10,7 @@
 
 | Tiêu chí | Học sinh (`student`) | Giáo viên (`teacher`) | Quản trị viên (`admin`) |
 | --- | --- | --- | --- |
-| **Độ dài tối thiểu** | ≥ 8 ký tự | ≥ 8 ký tự | **≥ 12 ký tự** |
+| **Độ dài tối thiểu** | **≥ 12 ký tự** | **≥ 12 ký tự** | **≥ 12 ký tự** |
 | **Độ phức tạp bắt buộc** | **Chữ hoa + Chữ thường + Chữ số + Ký tự đặc biệt** | **Chữ hoa + Chữ thường + Chữ số + Ký tự đặc biệt** | **Chữ hoa + Chữ thường + Chữ số + Ký tự đặc biệt** |
 | **Chống tái sử dụng mật khẩu** | Không trùng mật khẩu hiện tại và **5 mật khẩu gần nhất** (`password_histories`) | Không trùng mật khẩu hiện tại và **5 mật khẩu gần nhất** (`password_histories`) | **Bắt buộc** không trùng mật khẩu hiện tại và **5 mật khẩu gần nhất** (`password_histories`); nghiêm cấm dùng lại mật khẩu từ dịch vụ bên ngoài |
 | **Chu kỳ đổi mật khẩu** | Khuyến nghị 180 ngày | Khuyến nghị 180 ngày | **Định kỳ tối đa 90 ngày/lần** (hệ thống theo dõi `password_changed_at` và hiển thị cảnh báo quá hạn trên trang quản trị) |
@@ -49,7 +49,8 @@ Hệ thống áp dụng kiểm soát truy cập theo vai trò (`verifyToken` + `
 3. **Phòng chống OWASP Top 10 & DoS:**
    - *SQL Injection:* Truy vấn tham số hóa 100% qua Prisma ORM + lớp lọc WAF ứng dụng (`wafGuard`).
    - *XSS & Clickjacking:* Vue auto-escape + HTTP Security Headers (`helmet`) + WAF.
-   - *Brute-force & DDoS:* Giới hạn tần suất đa tầng (`globalApiLimiter` 240 req/phút, `authBruteForceLimiter` 15 lần sai/15 phút, `registerLimiter` 15 lượt/giờ) kết hợp nhận diện đúng IP thật sau Cloudflare Proxy (`TRUST_PROXY_HOPS`) và Cloudflare WAF/CDN.
+   - *Brute-force, Botnet & DDoS:* Giới hạn tần suất đa tầng (`globalApiLimiter` 240 req/phút, `authBruteForceLimiter` 15 lần sai/15 phút, `registerLimiter` 15 lượt/giờ), khóa tạm theo Email (`accountLockout` — khóa 15 phút sau 5 lần sai bất kể IP), xác minh chống bot bằng **Cloudflare Turnstile CAPTCHA**, kết hợp nhận diện đúng IP thật sau Cloudflare Proxy (`TRUST_PROXY_HOPS`).
+   - *Kiểm soát vùng địa lý (Geo-blocking):* Kết hợp Cloudflare WAF Custom Rules (chặn cứng IP ngoài Việt Nam vào cổng quản trị & bật `Managed Challenge` chống botnet quốc tế trên toàn hệ thống, trừ `/api/health`) và middleware `geoGuard` ở Backend đọc `CF-IPCountry` kèm ghi nhật ký `geo_ip_blocked` vào `audit_logs`.
    - *Chống DoS bộ nhớ & Giả mạo tệp upload:* Giới hạn `express.json` toàn cục `1mb` (chỉ nới riêng cho route upload), kiểm tra **magic bytes** thật (JPEG/PNG/WebP/GIF/PDF/DOCX và UTF-8 không null-byte cho TXT), giới hạn ảnh đại diện/bìa ≤ 500KB lưu bền vững trong CSDL.
 4. **Giám sát Liên tục:**
    - Endpoint kiểm tra sức khỏe `GET /api/health` kết nối UptimeRobot/Cloudflare Health Check.
@@ -60,10 +61,10 @@ Hệ thống áp dụng kiểm soát truy cập theo vai trò (`verifyToken` + `
 
 ## 4. Kế hoạch Sao lưu & Phục hồi Dữ liệu (Backup & Recovery)
 
-- **Chiến lược lưu trữ đa nơi (3-2-1 rút gọn cho đồ án):**
-  1. **Sao lưu tại nền tảng CSDL:** Automated Backup / Point-in-time Recovery của nhà cung cấp Cloud PostgreSQL (Neon/Supabase/Render Postgres).
-  2. **Sao lưu tự động định kỳ ngoài máy chủ DB:** GitHub Actions workflow `.github/workflows/db-backup.yml` chạy tự động hằng ngày lúc `02:00 UTC` (09:00 GMT+7) và hỗ trợ kích hoạt thủ công (`workflow_dispatch`). Dữ liệu `pg_dump` được nén `gzip -9`, **mã hóa AES-256-CBC (`openssl enc -pbkdf2 -salt`)** bằng khóa bí mật `BACKUP_ENCRYPTION_KEY`, sau đó lưu trên GitHub Artifacts trong 14 ngày.
-  3. **Sao lưu cục bộ / ngoại tuyến:** Quản trị viên chạy `Backend/scripts/backup-db.sh` định kỳ hằng tuần/tháng và tải bản mã hóa lưu ngoại tuyến (ổ cứng ngoài) nhằm phòng ngừa ransomware.
+- **Chiến lược lưu trữ đa đám mây (3-2-1 Multi-Cloud Backup):**
+  1. **Nơi lưu trữ 1 — Nền tảng CSDL chính:** Automated Backup / Point-in-time Recovery của Cloud PostgreSQL (Neon).
+  2. **Nơi lưu trữ 2 — GitHub Artifacts (Tự động 00:00 giờ VN):** GitHub Actions workflow `.github/workflows/db-backup.yml` tự động kích hoạt hằng ngày đúng **`00:00 giờ Việt Nam` (`17:00 UTC`)** và hỗ trợ chạy thủ công (`workflow_dispatch`). Dữ liệu `pg_dump` được nén `gzip -9`, **mã hóa AES-256-CBC (`openssl enc -pbkdf2 -salt`)** bằng khóa bí mật `BACKUP_ENCRYPTION_KEY`, lưu trên GitHub Artifacts trong 14 ngày.
+  3. **Nơi lưu trữ 3 — Google Drive cá nhân & Ngoại tuyến:** Ngay sau khi tạo file mã hóa `.sql.gz.enc`, workflow tự động chạy `Backend/scripts/upload-gdrive-backup.js` (sử dụng OAuth 2.0 scope tối thiểu quyền `drive.file`) đẩy bản sao lưu mã hóa lên thư mục Google Drive riêng và tự xoay vòng giữ lại **30 bản mới nhất**. Ngoài ra quản trị viên có thể chạy `Backend/scripts/backup-db.sh` để lưu ngoại tuyến.
 - **Kiểm thử khôi phục định kỳ:** Hằng tháng tải bản sao lưu `.sql.gz.enc`, giải mã bằng OpenSSL và chạy `Backend/scripts/restore-db.sh` lên môi trường DB thử nghiệm để xác nhận dữ liệu toàn vẹn, khởi động lại hệ thống và đối chiếu số bản ghi.
 
 ---

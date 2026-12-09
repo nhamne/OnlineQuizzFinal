@@ -112,6 +112,8 @@
         @remove="handleRemoveMedia(mediaModalMode)"
       />
 
+      <TermsPolicyModal v-model="isTermsModalOpen" readonly />
+
       <!-- Tab -->
       <div class="w-full flex gap-3 sm:gap-4 mt-8">
         <button
@@ -203,9 +205,18 @@
       <div v-if="activeTab === 'security'" class="mt-6 flex flex-col gap-6">
         <!-- Đổi mật khẩu -->
         <div class="w-full bg-white rounded-3xl p-6 sm:p-8 shadow-lg border border-gray-100">
-          <div class="flex items-center gap-2 text-lg sm:text-xl font-semibold text-black/80">
-            <Icon name="shield-quarter" size="24" />
-            <span>Đổi mật khẩu</span>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 text-lg sm:text-xl font-semibold text-black/80">
+              <Icon name="shield-quarter" size="24" />
+              <span>Đổi mật khẩu</span>
+            </div>
+            <button
+              type="button"
+              @click="isTermsModalOpen = true"
+              class="text-xs sm:text-sm font-semibold text-primary hover:underline cursor-pointer"
+            >
+              Xem Điều khoản & Chính sách bảo mật
+            </button>
           </div>
 
           <!-- Gợi ý đổi mật khẩu cho các tài khoản cũ chưa đạt quy chuẩn mật khẩu mạnh -->
@@ -231,11 +242,7 @@
           </div>
 
           <p class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2 mt-3">
-            {{
-              role === 'admin'
-                ? 'Chính sách tài khoản quản trị: mật khẩu mới tối thiểu 12 ký tự, gồm chữ in hoa, chữ thường, chữ số và ký tự đặc biệt.'
-                : 'Chính sách mật khẩu: tối thiểu 8 ký tự, gồm chữ in hoa, chữ thường, chữ số và ký tự đặc biệt.'
-            }}
+            Chính sách bảo mật: mật khẩu mới tối thiểu 12 ký tự, bắt buộc gồm chữ in hoa, chữ thường, chữ số và ký tự đặc biệt.
           </p>
           <div class="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-5">
             <div class="sm:col-span-2">
@@ -253,11 +260,7 @@
                 v-model="newPassword"
                 variant="password"
                 type="password"
-                :placeholder="
-                  role === 'admin'
-                    ? '≥ 12 ký tự (hoa, thường, số, ký tự đặc biệt)'
-                    : '≥ 8 ký tự (hoa, thường, số, ký tự đặc biệt)'
-                "
+                placeholder="≥ 12 ký tự (hoa, thường, số, ký tự đặc biệt)"
               />
               <PasswordStrengthMeter :password="newPassword" :role="role" />
             </div>
@@ -406,6 +409,7 @@ import Input from '@/components/custom/Input.vue'
 import DropdownFilter from '@/components/custom/DropdownFilter.vue'
 import DatePicker from '@/components/custom/DatePicker.vue'
 import PasswordStrengthMeter from '@/components/custom/PasswordStrengthMeter.vue'
+import TermsPolicyModal from '@/components/custom/TermsPolicyModal.vue'
 import ToastMessage from '@/components/custom/ToastMessage.vue'
 import { validatePasswordByRole } from '@/utils/passwordPolicy'
 import ImageCropModal from '@/components/custom/ImageCropModal.vue'
@@ -478,6 +482,7 @@ const resolvedCoverUrl = computed(() => resolveMediaUrl(coverUrl.value))
 const currentPassword = ref('')
 const newPassword = ref('')
 const confirmPassword = ref('')
+const isTermsModalOpen = ref(false)
 
 // 2FA state (Admin & optional Teacher)
 const canUse2FA = computed(() => role.value === 'admin' || role.value === 'teacher')

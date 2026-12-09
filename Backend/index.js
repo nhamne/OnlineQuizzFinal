@@ -8,6 +8,7 @@ const prisma = require("./src/config/db");
 const { TRUST_PROXY_HOPS } = require("./src/config/security");
 const {
   globalApiLimiter,
+  geoGuard,
   wafGuard,
 } = require("./src/middlewares/security.middleware");
 const requestLogger = require("./src/middlewares/requestLogger.middleware");
@@ -114,8 +115,8 @@ app.use("/api", (req, res, next) => {
   next();
 });
 
-// Bảo vệ toàn bộ /api bằng Rate Limiter & Application WAF
-app.use("/api", globalApiLimiter, wafGuard);
+// Bảo vệ toàn bộ /api bằng Rate Limiter, Kiểm soát vùng địa lý (Geo-blocking) & Application WAF
+app.use("/api", globalApiLimiter, geoGuard, wafGuard);
 
 app.use("/api/auth", authRouter);
 app.use("/api/users", userRouter);

@@ -18,6 +18,7 @@ const ACTION_LABELS = {
   rate_limit_exceeded: "Chặn vượt giới hạn tần suất (Brute-force / DDoS)",
   account_login_locked: "Khóa tạm tài khoản (Sai mật khẩu nhiều lần)",
   captcha_failed: "Chặn nghi vấn Bot (CAPTCHA thất bại)",
+  geo_ip_blocked: "Chặn truy cập từ IP nước ngoài (Geo-blocking)",
   waf_blocked: "WAF chặn yêu cầu độc hại (SQLi / XSS)",
 };
 

@@ -48,6 +48,24 @@ const parsePositiveInt = (envName, defaultValue, min = 1, max = 1440) => {
   return parsed;
 };
 
+const parseGeoBlockMode = () => {
+  const raw = String(process.env.GEO_BLOCK_MODE || "").trim().toLowerCase();
+  if (raw === "off" || raw === "admin_only" || raw === "all") {
+    return raw;
+  }
+  // Mặc định khóa cứng cổng API quản trị (/api/admin/*) với IP ngoài danh sách quốc gia cho phép
+  return "admin_only";
+};
+
+const parseAllowedCountries = () => {
+  const raw = String(process.env.GEO_ALLOWED_COUNTRIES || "VN").trim();
+  const list = raw
+    .split(",")
+    .map((c) => c.trim().toUpperCase())
+    .filter((c) => /^[A-Z]{2}$/.test(c));
+  return new Set(list.length > 0 ? list : ["VN"]);
+};
+
 const JWT_SECRET = resolveJwtSecret("JWT_SECRET", "123123");
 const JWT_REFRESH_SECRET = resolveJwtSecret("JWT_REFRESH_SECRET", "refresh_123123");
 const TRUST_PROXY_HOPS = parseTrustProxyHops();
@@ -61,6 +79,8 @@ const TURNSTILE_ENABLED = Boolean(TURNSTILE_SECRET_KEY);
 const ACCOUNT_LOCKOUT_MAX_ATTEMPTS = parsePositiveInt("ACCOUNT_LOCKOUT_MAX_ATTEMPTS", 5, 3, 20);
 const ACCOUNT_LOCKOUT_WINDOW_MINUTES = parsePositiveInt("ACCOUNT_LOCKOUT_WINDOW_MINUTES", 15, 1, 120);
 const ACCOUNT_LOCKOUT_DURATION_MINUTES = parsePositiveInt("ACCOUNT_LOCKOUT_DURATION_MINUTES", 15, 1, 1440);
+const GEO_BLOCK_MODE = parseGeoBlockMode();
+const GEO_ALLOWED_COUNTRIES = parseAllowedCountries();
 
 module.exports = {
   isProduction,
@@ -74,4 +94,6 @@ module.exports = {
   ACCOUNT_LOCKOUT_MAX_ATTEMPTS,
   ACCOUNT_LOCKOUT_WINDOW_MINUTES,
   ACCOUNT_LOCKOUT_DURATION_MINUTES,
+  GEO_BLOCK_MODE,
+  GEO_ALLOWED_COUNTRIES,
 };

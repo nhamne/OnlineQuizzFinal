@@ -1,10 +1,11 @@
 const ApiError = require("./apiError");
 
-const getPasswordPolicyIssues = (password, role = "student") => {
+const MIN_PASSWORD_LENGTH = 12;
+
+const getPasswordPolicyIssues = (password) => {
   const pwd = String(password || "");
-  const minLen = role === "admin" ? 12 : 8;
   const errors = [];
-  if (pwd.length < minLen) errors.push(`ít nhất ${minLen} ký tự`);
+  if (pwd.length < MIN_PASSWORD_LENGTH) errors.push(`ít nhất ${MIN_PASSWORD_LENGTH} ký tự`);
   if (!/[A-Z]/.test(pwd)) errors.push("chữ in hoa");
   if (!/[a-z]/.test(pwd)) errors.push("chữ thường");
   if (!/\d/.test(pwd)) errors.push("chữ số");

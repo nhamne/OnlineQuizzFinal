@@ -30,7 +30,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { getPasswordPolicyRules } from '@/utils/passwordPolicy'
+import { MIN_PASSWORD_LENGTH, getPasswordPolicyRules } from '@/utils/passwordPolicy'
 
 const props = withDefaults(
   defineProps<{
@@ -48,8 +48,7 @@ const score = computed(() => {
   const pwd = props.password || ''
   if (!pwd) return 0
   let pts = 0
-  const minLen = props.role === 'admin' ? 12 : 8
-  if (pwd.length >= minLen) pts += 1
+  if (pwd.length >= MIN_PASSWORD_LENGTH) pts += 1
   if (/[a-z]/.test(pwd) && /[A-Z]/.test(pwd)) pts += 1
   if (/\d/.test(pwd)) pts += 1
   if (/[^A-Za-z0-9]/.test(pwd)) pts += 1

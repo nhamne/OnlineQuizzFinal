@@ -181,6 +181,8 @@ export const createExamApi = async (payload: CreateManualExamPayload): Promise<E
 }
 
 export interface ParseExamFileResponseDto {
+  status?: 'completed' | 'processing'
+  jobId?: string
   engine: string
   engineLabel: string
   aiConfigured: boolean
@@ -195,18 +197,86 @@ export interface ParseExamFileResponseDto {
   warnings: string[]
 }
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+const isNetworkFetchError = (err: unknown): boolean => {
+  if (!(err instanceof Error)) return false
+  return /failed to fetch|load failed|networkerror|network request failed/i.test(err.message)
+}
+
+const toFriendlyNetworkError = (err: unknown): Error => {
+  if (isNetworkFetchError(err)) {
+    return new Error(
+      'Không kết nối được tới máy chủ nhận dạng (máy chủ đang khởi động lại hoặc mạng bị ngắt tạm thời). Vui lòng đợi vài giây rồi thử lại.',
+    )
+  }
+  return err instanceof Error ? err : new Error('Không thể phân tích tệp đề thi')
+}
+
 export const parseExamFileApi = async (payload: {
   fileName: string
   mimeType: string
   base64Data: string
   preferAi?: boolean
 }): Promise<ParseExamFileResponseDto> => {
-  const response = await fetchWithAuth(`${API_EXAM_BASE}/parse-file`, {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  })
-  const result = await parseExamResponse(response, 'Không thể phân tích tệp đề thi')
-  return result.data
+  let initialResponse: Response | null = null
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      initialResponse = await fetchWithAuth(`${API_EXAM_BASE}/parse-file`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      })
+      break
+    } catch (err) {
+      if (attempt === 0 && isNetworkFetchError(err)) {
+        // Máy chủ Render Free có thể đang thức dậy hoặc vừa deploy xong -> đợi 2.5s thử lại 1 lần
+        await sleep(2500)
+        continue
+      }
+      throw toFriendlyNetworkError(err)
+    }
+  }
+
+  if (!initialResponse) {
+    throw new Error('Không thể gửi tệp lên máy chủ nhận dạng.')
+  }
+
+  const firstResult = await parseExamResponse(initialResponse, 'Không thể phân tích tệp đề thi')
+  const firstData = firstResult.data as ParseExamFileResponseDto
+
+  if (firstData?.status !== 'processing' || !firstData.jobId) {
+    return firstData
+  }
+
+  // Tệp dài / ảnh nặng: hỏi kết quả mỗi 2 giây bằng các request ngắn để proxy Cloudflare/Render không bao giờ cắt kết nối
+  const jobId = encodeURIComponent(firstData.jobId)
+  const MAX_POLLS = 60 // tối đa ~120 giây
+  let transientErrors = 0
+
+  for (let i = 0; i < MAX_POLLS; i++) {
+    await sleep(2000)
+    let pollResponse: Response
+    try {
+      pollResponse = await fetchWithAuth(`${API_EXAM_BASE}/parse-file/jobs/${jobId}`, {
+        method: 'GET',
+      })
+      transientErrors = 0
+    } catch (err) {
+      if (isNetworkFetchError(err) && transientErrors < 3) {
+        transientErrors += 1
+        continue
+      }
+      throw toFriendlyNetworkError(err)
+    }
+
+    const pollResult = await parseExamResponse(pollResponse, 'Không thể lấy kết quả nhận dạng đề thi')
+    const pollData = pollResult.data as ParseExamFileResponseDto
+    if (pollData?.status !== 'processing') {
+      return pollData
+    }
+  }
+
+  throw new Error('Gemini AI xử lý quá thời gian chờ. Vui lòng thử lại hoặc chia nhỏ tệp đề thi.')
 }
 
 export const createExamFromBankApi = async (

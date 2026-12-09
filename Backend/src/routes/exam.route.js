@@ -8,6 +8,7 @@ router.use(verifyToken, requireRole("teacher"));
 
 router.get("/", examController.getExams);
 router.get("/bank-matrix", examController.getBankMatrix);
+router.get("/parse-file/jobs/:jobId", examController.getParseExamJobStatus);
 router.get("/:id", examController.getExamDetail);
 router.post("/", examController.createExam);
 router.post("/parse-file", examController.parseExamFile);

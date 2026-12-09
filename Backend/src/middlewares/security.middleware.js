@@ -1,5 +1,6 @@
 const rateLimit = require("express-rate-limit");
 const { writeAuditLog } = require("../services/auditLog.service");
+const { GEO_BLOCK_MODE, GEO_ALLOWED_COUNTRIES } = require("../config/security");
 
 const globalApiLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 phút
@@ -144,9 +145,58 @@ const wafGuard = (req, res, next) => {
   return next();
 };
 
+/**
+ * Middleware kiểm soát vùng địa lý (Geo-blocking) dựa trên header CF-IPCountry do Cloudflare gắn.
+ * - Khi chạy local (không có header cf-ipcountry) hoặc GEO_BLOCK_MODE="off" -> cho qua bình thường.
+ * - GEO_BLOCK_MODE="admin_only" (mặc định): chặn cứng mọi IP ngoài quốc gia cho phép truy cập /api/admin/*.
+ * - GEO_BLOCK_MODE="all": chặn toàn bộ /api/* từ IP ngoài quốc gia cho phép (trừ /api/health đứng trước).
+ * Mọi lượt chặn đều ghi vào bảng audit_logs để hiển thị trực tiếp trên trang Giám sát của Admin.
+ */
+const geoGuard = (req, res, next) => {
+  if (GEO_BLOCK_MODE === "off") return next();
+
+  const rawCountry = req.headers?.["cf-ipcountry"];
+  if (!rawCountry || typeof rawCountry !== "string") {
+    return next();
+  }
+
+  const country = rawCountry.trim().toUpperCase();
+  // XX = Cloudflare không xác định được quốc gia (mạng nội bộ); bỏ qua để tránh chặn nhầm
+  if (!country || country === "XX") {
+    return next();
+  }
+
+  const isAdminApi = req.path === "/admin" || req.path.startsWith("/admin/");
+  if (GEO_BLOCK_MODE === "admin_only" && !isAdminApi) {
+    return next();
+  }
+
+  // T1 = mạng ẩn danh Tor -> luôn chặn khi geoGuard áp dụng cho route này
+  if (country === "T1" || !GEO_ALLOWED_COUNTRIES.has(country)) {
+    writeAuditLog({
+      userId: req.user?.userID || null,
+      actorRole: req.user?.role || null,
+      action: "geo_ip_blocked",
+      resource: req.originalUrl?.slice(0, 60) || "api",
+      status: "blocked",
+      req,
+      detail: `Chặn truy cập từ vùng địa lý không được phép (Quốc gia: ${country === "T1" ? "Tor/Ẩn danh" : country}) tại ${req.method} ${req.originalUrl}`,
+      metadata: { country, mode: GEO_BLOCK_MODE },
+    });
+    return res.status(403).json({
+      success: false,
+      code: "GEO_IP_BLOCKED",
+      message: "Truy cập từ khu vực địa lý hiện tại không được phép theo chính sách bảo mật hệ thống.",
+    });
+  }
+
+  return next();
+};
+
 module.exports = {
   globalApiLimiter,
   authBruteForceLimiter,
   registerLimiter,
+  geoGuard,
   wafGuard,
 };

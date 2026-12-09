@@ -209,6 +209,7 @@ const actionOptions = [
   { key: 'rate_limit_exceeded', name: 'Chặn Brute-force / DDoS' },
   { key: 'account_login_locked', name: 'Khóa tạm theo Email' },
   { key: 'captcha_failed', name: 'Chặn Bot (CAPTCHA)' },
+  { key: 'geo_ip_blocked', name: 'Chặn IP nước ngoài' },
   { key: 'waf_blocked', name: 'WAF chặn SQLi / XSS' },
 ]
 

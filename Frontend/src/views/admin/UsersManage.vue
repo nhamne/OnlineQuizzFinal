@@ -232,7 +232,7 @@
           </label>
           <Input
             v-model="resetPasswordInput"
-            placeholder="≥ 8 ký tự gồm chữ hoa, thường, số, ký tự đặc biệt..."
+            placeholder="≥ 12 ký tự gồm chữ hoa, thường, số, ký tự đặc biệt..."
           />
           <PasswordStrengthMeter
             :password="resetPasswordInput"

@@ -61,6 +61,7 @@ export const registerApi = async (
   fullName: string,
   role: string,
   captchaToken?: string,
+  acceptedPolicy = true,
 ) => {
   const response = await fetch(`${API_AUTH_BASE}/register`, {
     method: 'POST',
@@ -70,6 +71,7 @@ export const registerApi = async (
       password,
       fullName,
       role,
+      acceptedPolicy,
       ...(captchaToken ? { captchaToken } : {}),
     }),
   })

@@ -82,6 +82,26 @@
           </button>
         </div>
 
+        <!-- Đồng ý tuân thủ Điều khoản & Chính sách bảo mật -->
+        <div class="mt-3.5 flex items-start gap-2.5">
+          <input
+            id="login-accept-policy"
+            v-model="acceptedPolicy"
+            type="checkbox"
+            class="mt-1 w-4 h-4 shrink-0 cursor-pointer accent-[#0369A1]"
+          />
+          <label for="login-accept-policy" class="text-xs sm:text-sm text-[#475569] leading-relaxed select-none cursor-pointer">
+            Tôi cam kết tuân thủ
+            <button
+              type="button"
+              @click.stop.prevent="isTermsModalOpen = true"
+              class="text-[#0369A1] font-semibold hover:underline cursor-pointer"
+            >
+              Điều khoản & Chính sách bảo mật
+            </button>
+          </label>
+        </div>
+
         <TurnstileWidget
           ref="loginTurnstileRef"
           v-model="loginCaptchaToken"
@@ -220,7 +240,7 @@
                 v-model="forgotNewPassword"
                 variant="password"
                 type="password"
-                placeholder="≥ 8 ký tự gồm chữ hoa, thường, số, ký tự đặc biệt"
+                placeholder="≥ 12 ký tự gồm chữ hoa, thường, số, ký tự đặc biệt"
                 class="w-full"
               />
               <PasswordStrengthMeter :password="forgotNewPassword" :role="currentRole || 'student'" />
@@ -278,6 +298,12 @@
         </div>
       </template>
     </Popup>
+
+    <!-- Popup Điều khoản & Chính sách bảo mật -->
+    <TermsPolicyModal
+      v-model="isTermsModalOpen"
+      @agree="handleAgreeTerms"
+    />
   </div>
 </template>
 
@@ -286,6 +312,7 @@ import Icon from '@/components/custom/Icon.vue'
 import Input from '@/components/custom/Input.vue'
 import PasswordStrengthMeter from '@/components/custom/PasswordStrengthMeter.vue'
 import Popup from '@/components/custom/Popup.vue'
+import TermsPolicyModal from '@/components/custom/TermsPolicyModal.vue'
 import ToastMessage from '@/components/custom/ToastMessage.vue'
 import TurnstileWidget from '@/components/custom/TurnstileWidget.vue'
 import { validatePasswordByRole } from '@/utils/passwordPolicy'
@@ -309,6 +336,8 @@ const savedRememberedEmail = localStorage.getItem('remembered_email') || ''
 const email = ref(savedRememberedEmail)
 const password = ref('')
 const rememberMe = ref(Boolean(savedRememberedEmail))
+const acceptedPolicy = ref(false)
+const isTermsModalOpen = ref(false)
 
 const errorMessage = ref('')
 const isLoading = ref(false)
@@ -347,8 +376,20 @@ if (currentRole) {
   })
 }
 
+const handleAgreeTerms = () => {
+  acceptedPolicy.value = true
+  if (errorMessage.value.includes('Điều khoản')) {
+    errorMessage.value = ''
+  }
+}
+
 const handleLogin = async () => {
   errorMessage.value = ''
+  if (!acceptedPolicy.value) {
+    errorMessage.value =
+      'Vui lòng tích chọn cam kết tuân thủ Điều khoản & Chính sách bảo mật trước khi đăng nhập.'
+    return
+  }
   if (isTurnstileEnabled && !loginCaptchaToken.value) {
     errorMessage.value = 'Vui lòng hoàn tất xác minh bảo mật (CAPTCHA) trước khi đăng nhập.'
     return
@@ -440,6 +481,11 @@ const handleVerifyTeacher2FA = async () => {
 
 const handleGoogleLogin = async () => {
   errorMessage.value = ''
+  if (!acceptedPolicy.value) {
+    errorMessage.value =
+      'Vui lòng tích chọn cam kết tuân thủ Điều khoản & Chính sách bảo mật trước khi đăng nhập.'
+    return
+  }
   const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
   if (!clientId) {
     errorMessage.value =
