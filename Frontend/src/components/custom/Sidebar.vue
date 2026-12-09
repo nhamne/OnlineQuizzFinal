@@ -76,13 +76,14 @@ const checkActive = (menu: MenuItem) => {
 const isExpanded = ref<boolean>(false)
 
 const handleLogout = async () => {
+  const isAdmin = authStore.user?.role === 'admin' || route.path.startsWith('/admin')
   try {
     await logoutApi()
   } catch {
     // Vẫn xóa phiên cục bộ nếu server tạm thời không phản hồi
   } finally {
     authStore.reset()
-    router.push('/auth/login')
+    router.push(isAdmin ? '/auth/system-admin/login' : '/auth/login')
   }
 }
 </script>
