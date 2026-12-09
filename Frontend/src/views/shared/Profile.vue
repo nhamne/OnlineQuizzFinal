@@ -72,14 +72,6 @@
               <div class="text-sm font-medium text-gray-500">{{ roleLabel }} • {{ email }}</div>
             </div>
           </div>
-          <Button
-            variant="primary"
-            icon="save"
-            :disabled="isSaving"
-            @click="handleSubmit"
-          >
-            {{ isSaving ? 'Đang lưu...' : activeTab === 'personal' ? 'Lưu thay đổi' : 'Đổi mật khẩu' }}
-          </Button>
         </div>
       </div>
 
@@ -194,6 +186,17 @@
             <Input v-model="email" variant="required" placeholder="email@example.com" />
           </div>
         </div>
+        <div class="mt-6 pt-5 border-t border-gray-100 flex justify-end">
+          <Button
+            variant="primary"
+            icon="save"
+            :disabled="isSaving"
+            customClass="w-full sm:w-auto justify-center"
+            @click="handleSubmit"
+          >
+            {{ isSaving ? 'Đang lưu...' : 'Lưu thay đổi' }}
+          </Button>
+        </div>
       </div>
 
       <!-- Tab Bảo mật -->
@@ -267,6 +270,17 @@
                 placeholder="Nhập lại mật khẩu mới"
               />
             </div>
+          </div>
+          <div class="mt-6 pt-5 border-t border-gray-100 flex justify-end">
+            <Button
+              variant="primary"
+              icon="save"
+              :disabled="isSaving"
+              customClass="w-full sm:w-auto justify-center"
+              @click="handleSubmit"
+            >
+              {{ isSaving ? 'Đang lưu...' : 'Đổi mật khẩu' }}
+            </Button>
           </div>
         </div>
 
