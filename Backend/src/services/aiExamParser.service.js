@@ -1,21 +1,33 @@
 const mammoth = require("mammoth");
-const { PDFParse } = require("pdf-parse");
 const ApiError = require("../helpers/apiError");
 const { verifyFileMagicBytes } = require("../helpers/fileSignature");
 
+/**
+ * Nhận dạng đề thi từ file CHỈ bằng Gemini AI (không còn bộ tách chuỗi/regex dự phòng).
+ * - PDF / Ảnh: gửi trực tiếp cho Gemini (đa phương thức).
+ * - DOCX / TXT: trích văn bản (giữ in đậm, gạch chân, danh sách) rồi gửi cho Gemini.
+ * Mọi lỗi từ Gemini được trả về nguyên nhân rõ ràng cho người dùng thay vì âm thầm chuyển sang cách khác.
+ */
+
 const VALID_LEVELS = ["Dễ", "Trung bình", "Khó", "Rất khó"];
-const GEMINI_TIMEOUT_MS = 45000;
+
+// Cloudflare Proxy cắt kết nối sau ~100 giây -> toàn bộ quá trình gọi AI phải kết thúc trong ngân sách này
+const GEMINI_TOTAL_BUDGET_MS = 85000;
 const GEMINI_MODELS_CACHE_TTL_MS = 60 * 60 * 1000; // 1 giờ
-const MAX_CHUNK_CHARS = 22000;
-const MAX_CHUNKS = 4;
+const GEMINI_MAX_OUTPUT_TOKENS = 16384;
+const MAX_CHUNK_CHARS = 12000;
+const MAX_CHUNKS = 8;
+const MAX_BINARY_FILE_BYTES = 14 * 1024 * 1024; // base64 gửi inline cho Gemini giới hạn ~20MB/request
+const GEMINI_CONCURRENCY = 3;
 
-// Cache danh sách model thực tế mà GEMINI_API_KEY hiện tại được phép gọi
-let cachedDiscoveredModels = {
-  apiKeyFingerprint: "",
-  fetchedAt: 0,
-  models: [],
-};
+const STATIC_MODEL_FALLBACKS = [
+  "gemini-flash-latest",
+  "gemini-3.5-flash",
+  "gemini-3-flash",
+  "gemini-2.5-flash",
+];
 
+// Chỉ dùng các model hội thoại thuần văn bản/đa phương thức nhanh; loại các model chuyên dụng & dòng Pro (chậm)
 const EXCLUDED_MODEL_SUBSTRINGS = [
   "embedding",
   "aqa",
@@ -28,86 +40,17 @@ const EXCLUDED_MODEL_SUBSTRINGS = [
   "computer-use",
   "deep-research",
   "live",
-  "exp-image",
+  "-pro",
+  "gemma",
 ];
 
-const scoreGeminiModelName = (shortName) => {
-  const lower = String(shortName || "").toLowerCase();
-  if (!lower.startsWith("gemini-")) return -1;
-  if (EXCLUDED_MODEL_SUBSTRINGS.some((bad) => lower.includes(bad))) return -1;
+let cachedDiscoveredModels = { fingerprint: "", fetchedAt: 0, models: [] };
+// model -> "low" (hỗ trợ thinkingLevel) | "off" (không hỗ trợ -> bỏ thinkingConfig)
+const modelThinkingMode = new Map();
 
-  let score = 100;
-  // Trích xuất phiên bản lớn nhất (VD: 3.5 -> 350, 3.0 -> 300, 2.5 -> 250)
-  const verMatch = lower.match(/^gemini-(\d+)(?:\.(\d+))?/);
-  if (verMatch) {
-    const major = Number(verMatch[1]) || 0;
-    const minor = Number(verMatch[2]) || 0;
-    score += major * 100 + minor * 10;
-  }
-
-  if (lower === "gemini-flash-latest") score += 420;
-  else if (lower === "gemini-flash-lite-latest") score += 360;
-
-  if (lower.includes("-flash")) score += 60;
-  if (lower.includes("-lite")) score -= 12;
-  if (lower.includes("-pro")) score += 20;
-  if (lower.includes("-preview") || lower.includes("-exp")) score -= 8;
-  // Bỏ ưu tiên các bản snapshot có ngày tháng cũ (VD -001, -05-20)
-  if (/-\d{3}$|-\d{2}-\d{2}$/.test(lower)) score -= 25;
-
-  return score;
-};
-
-const discoverAvailableGeminiModels = async (apiKey) => {
-  const fingerprint = apiKey.slice(0, 8) + ":" + apiKey.slice(-6);
-  const now = Date.now();
-  if (
-    cachedDiscoveredModels.apiKeyFingerprint === fingerprint &&
-    cachedDiscoveredModels.models.length > 0 &&
-    now - cachedDiscoveredModels.fetchedAt < GEMINI_MODELS_CACHE_TTL_MS
-  ) {
-    return cachedDiscoveredModels.models;
-  }
-
-  try {
-    const res = await fetch(
-      "https://generativelanguage.googleapis.com/v1beta/models?pageSize=100",
-      {
-        method: "GET",
-        headers: { "x-goog-api-key": apiKey },
-        signal: AbortSignal.timeout(10000),
-      },
-    );
-    if (!res.ok) return [];
-    const data = await res.json();
-    const rawModels = Array.isArray(data?.models) ? data.models : [];
-
-    const ranked = rawModels
-      .filter(
-        (m) =>
-          Array.isArray(m?.supportedGenerationMethods) &&
-          m.supportedGenerationMethods.includes("generateContent") &&
-          typeof m?.name === "string",
-      )
-      .map((m) => m.name.replace(/^models\//, "").trim())
-      .map((name) => ({ name, score: scoreGeminiModelName(name) }))
-      .filter((item) => item.score > 0)
-      .sort((a, b) => b.score - a.score)
-      .map((item) => item.name);
-
-    const uniqueRanked = Array.from(new Set(ranked)).slice(0, 8);
-    if (uniqueRanked.length > 0) {
-      cachedDiscoveredModels = {
-        apiKeyFingerprint: fingerprint,
-        fetchedAt: now,
-        models: uniqueRanked,
-      };
-    }
-    return uniqueRanked;
-  } catch {
-    return [];
-  }
-};
+// ---------------------------------------------------------------------------
+// Tiện ích chuẩn hóa dữ liệu
+// ---------------------------------------------------------------------------
 
 const normalizeLevel = (raw, fallback = "Dễ") => {
   if (!raw || typeof raw !== "string") return fallback;
@@ -120,276 +63,24 @@ const normalizeLevel = (raw, fallback = "Dễ") => {
   return found || fallback;
 };
 
-const cleanExtractedText = (rawText) => {
-  return String(rawText || "")
+const cleanExtractedText = (rawText) =>
+  String(rawText || "")
     .replace(/\r\n/g, "\n")
     .replace(/\u00a0/g, " ")
-    // Loại bỏ dấu ngắt trang của pdf-parse v2 như "-- 1 of 2 --" hoặc "Page 1 of 2"
-    .replace(/^\s*--\s*\d+\s+of\s+\d+\s*--\s*$/gim, "")
-    .replace(/^\s*(?:Trang|Page)\s+\d+(?:\s*[/of]+\s*\d+)?\s*$/gim, "")
+    .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
-};
 
-const extractAnswerKey = (rawText) => {
-  const answerKey = {};
-  const keySectionMatch = rawText.match(
-    /(?:^|\n)\s*(?:Bảng\s+|Phần\s+)?Đáp\s*án(?:\s+tham\s+khảo|\s+đề\s+thi)?\s*:?\s*\n?([\s\S]+)$/i,
-  );
-  if (!keySectionMatch || keySectionMatch.index === undefined) {
-    return { bodyText: rawText, answerKey };
-  }
-
-  const keyBlock = keySectionMatch[1] || "";
-  const pairRegex = /(?:Câu\s*)?(\d+)\s*[.:)\-\s]\s*([A-D])\b/gi;
-  let match;
-  let foundCount = 0;
-
-  while ((match = pairRegex.exec(keyBlock)) !== null) {
-    const qNum = Number(match[1]);
-    const letter = (match[2] || "").toUpperCase();
-    if (qNum > 0 && ["A", "B", "C", "D"].includes(letter)) {
-      answerKey[qNum] = letter;
-      foundCount += 1;
-    }
-  }
-
-  // Tránh nhầm dòng "Đáp án: B" ngay dưới 1 câu đơn lẻ thành bảng đáp án cuối trang
-  if (foundCount < 2) {
-    return { bodyText: rawText, answerKey: {} };
-  }
-
-  return {
-    bodyText: rawText.slice(0, keySectionMatch.index).trim(),
-    answerKey,
-  };
-};
-
-const splitInlineOptions = (text) =>
-  text
-    // Tách các phương án viết trên cùng 1 hàng: "A. foo   B. bar   C. baz   D. qux" hoặc "(A) foo (B) bar"
-    .replace(/([^\n])\s+(\*?\s*(?:\([A-Da-d]\)|[A-D]\s*\*?\s*[.):]))(?=\s+\S)/g, "$1\n$2");
-
-const OPTION_LINE_REGEX =
-  /^(\*?)\s*(?:\(([A-Da-d])\)|([A-Da-d])\s*(\*?)\s*[.):])\s*(.+)$/;
-const BULLET_OPTION_REGEX = /^(\*?)\s*[-•●▪◦+]\s+(.+)$/;
-const INLINE_ANSWER_HINT_REGEX =
-  /^(?:Đáp\s*án(?:\s*đúng)?|ĐA|Answer|Key|Chọn|=>|->)\s*[:=\-]?\s*\(?([A-Da-d])\)?\.?$/i;
-const QUESTION_START_REGEX =
-  /^(?:Câu(?:\s+hỏi)?|Bài|Question|Q)\s*\.?\s*(\d+)\s*[.:)\-]?\s*(.*)$/i;
-const NUMERIC_START_REGEX = /^(\d{1,3})\s*[.):\-]\s+(.+)$/;
-
-const isHeaderNoiseLine = (line) => {
-  if (line.length > 140) return false;
-  return /^(?:SỞ\s+GIÁO\s+DỤC|PHÒNG\s+GIÁO\s+DỤC|TRƯỜNG\s+|BỘ\s+GIÁO\s+DỤC|ĐỀ\s+(?:THI|KIỂM\s+TRA|ÔN\s+TẬP)|KIỂM\s+TRA|MÔN\s*:|THỜI\s+GIAN|HỌ\s+VÀ\s+TÊN|LỚP\s*:|MÃ\s+ĐỀ|NĂM\s+HỌC|HỌC\s+KỲ|PHẦN\s+[IVX0-9]+|I+\.\s*TRẮC\s+NGHIỆM|CHÚ\s+Ý|LƯU\s+Ý|HƯỚNG\s+DẪN)/i.test(
-    line,
-  );
-};
-
-const isOptionLikeLine = (line) =>
-  OPTION_LINE_REGEX.test(line) || BULLET_OPTION_REGEX.test(line);
-
-const parseQuestionsFromText = (rawText, defaultLevel = "Dễ") => {
-  const trimmed = cleanExtractedText(rawText);
-  if (!trimmed) {
-    return { questions: [], warnings: [] };
-  }
-
-  const { bodyText, answerKey } = extractAnswerKey(trimmed);
-  const normalizedText = splitInlineOptions(bodyText);
-  const lines = normalizedText
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean);
-
-  const blocks = [];
-  let currentBlock = null;
-  let autoQuestionNum = 0;
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-
-    // Bỏ qua tiêu đề trường/lớp/đề thi trước câu hỏi đầu tiên
-    if (!currentBlock && isHeaderNoiseLine(line)) {
-      continue;
-    }
-
-    const qMatch = line.match(QUESTION_START_REGEX);
-    const nMatch = !qMatch && !OPTION_LINE_REGEX.test(line) ? line.match(NUMERIC_START_REGEX) : null;
-
-    if (qMatch) {
-      if (currentBlock) blocks.push(currentBlock);
-      const qNum = Number(qMatch[1]) || ++autoQuestionNum;
-      autoQuestionNum = Math.max(autoQuestionNum, qNum);
-      currentBlock = {
-        number: qNum,
-        lines: qMatch[2] ? [qMatch[2].trim()] : [],
-      };
-      continue;
-    }
-
-    if (nMatch) {
-      if (currentBlock) blocks.push(currentBlock);
-      const qNum = Number(nMatch[1]) || ++autoQuestionNum;
-      autoQuestionNum = Math.max(autoQuestionNum, qNum);
-      currentBlock = {
-        number: qNum,
-        lines: [nMatch[2]?.trim() || ""],
-      };
-      continue;
-    }
-
-    // Hỗ trợ câu hỏi KHÔNG đánh số nhưng kết thúc bằng "?" hoặc ":" và dòng kế tiếp là phương án
-    const nextLine = lines[i + 1] || "";
-    const looksLikeUnnumberedQuestion =
-      !isOptionLikeLine(line) &&
-      !INLINE_ANSWER_HINT_REGEX.test(line) &&
-      (/[?:]\s*$/.test(line) || line.length >= 12) &&
-      isOptionLikeLine(nextLine);
-
-    if (looksLikeUnnumberedQuestion) {
-      const currentAlreadyHasOptions =
-        currentBlock && currentBlock.lines.some((l) => isOptionLikeLine(l));
-      if (!currentBlock || currentAlreadyHasOptions) {
-        if (currentBlock) blocks.push(currentBlock);
-        autoQuestionNum += 1;
-        currentBlock = {
-          number: autoQuestionNum,
-          lines: [line],
-        };
-        continue;
-      }
-    }
-
-    if (currentBlock) {
-      currentBlock.lines.push(line);
-    }
-  }
-
-  if (currentBlock) blocks.push(currentBlock);
-
-  const questions = [];
-  const warnings = [];
-  const now = Date.now();
-  const letters = ["A", "B", "C", "D"];
-
-  blocks.forEach((block, idx) => {
-    const qNumber = block.number || idx + 1;
-    const contentLines = [];
-    const optionsMap = {};
-    const bulletOptions = [];
-    let lastOptionLetter = null;
-    let inlineAnswerLetter = null;
-
-    for (const line of block.lines) {
-      const hintMatch = line.match(INLINE_ANSWER_HINT_REGEX);
-      if (hintMatch) {
-        inlineAnswerLetter = (hintMatch[1] || "").toUpperCase();
-        continue;
-      }
-
-      const optMatch = line.match(OPTION_LINE_REGEX);
-      if (optMatch) {
-        const starBefore = Boolean(optMatch[1]);
-        const letter = (optMatch[2] || optMatch[3] || "").toUpperCase();
-        const starAfter = Boolean(optMatch[4]);
-        let optText = (optMatch[5] || "").trim();
-
-        let markedCorrect = starBefore || starAfter || /^\*+/.test(optText) || /\*+$/.test(optText);
-        optText = optText.replace(/^\*+\s*/, "").replace(/\s*\*+$/, "").trim();
-
-        if (/\((?:đúng|correct|x)\)|\[(?:đúng|correct|x)\]/i.test(optText)) {
-          markedCorrect = true;
-          optText = optText.replace(/\((?:đúng|correct|x)\)|\[(?:đúng|correct|x)\]/gi, "").trim();
-        }
-
-        optionsMap[letter] = { text: optText, isCorrect: markedCorrect };
-        lastOptionLetter = letter;
-        continue;
-      }
-
-      const bulletMatch =
-        Object.keys(optionsMap).length === 0 ? line.match(BULLET_OPTION_REGEX) : null;
-      if (bulletMatch) {
-        const starBefore = Boolean(bulletMatch[1]);
-        let optText = (bulletMatch[2] || "").trim();
-        let markedCorrect = starBefore || /^\*+/.test(optText) || /\*+$/.test(optText);
-        optText = optText.replace(/^\*+\s*/, "").replace(/\s*\*+$/, "").trim();
-        if (/\((?:đúng|correct|x)\)|\[(?:đúng|correct|x)\]/i.test(optText)) {
-          markedCorrect = true;
-          optText = optText.replace(/\((?:đúng|correct|x)\)|\[(?:đúng|correct|x)\]/gi, "").trim();
-        }
-        if (optText) {
-          bulletOptions.push({ text: optText, isCorrect: markedCorrect });
-        }
-        continue;
-      }
-
-      if (lastOptionLetter && optionsMap[lastOptionLetter]) {
-        optionsMap[lastOptionLetter].text += ` ${line}`;
-      } else if (bulletOptions.length > 0) {
-        bulletOptions[bulletOptions.length - 1].text += ` ${line}`;
-      } else {
-        contentLines.push(line);
-      }
-    }
-
-    if (Object.keys(optionsMap).length === 0 && bulletOptions.length >= 2) {
-      bulletOptions.slice(0, 4).forEach((opt, bIdx) => {
-        optionsMap[letters[bIdx]] = opt;
-      });
-    }
-
-    let content = contentLines.join(" ").trim();
-    let level = defaultLevel;
-    const leadingLevelMatch = content.match(/^\[(Dễ|Trung bình|Khó|Rất khó)\]\s*/i);
-    if (leadingLevelMatch) {
-      level = normalizeLevel(leadingLevelMatch[1], defaultLevel);
-      content = content.slice(leadingLevelMatch[0].length).trim();
-    } else {
-      const trailingLevelMatch = content.match(/\s*\[(Dễ|Trung bình|Khó|Rất khó)\]$/i);
-      if (trailingLevelMatch) {
-        level = normalizeLevel(trailingLevelMatch[1], defaultLevel);
-        content = content.slice(0, trailingLevelMatch.index).trim();
-      }
-    }
-
-    const presentLetters = letters.filter((l) => optionsMap[l] && optionsMap[l].text.trim());
-    if (!content) {
-      warnings.push(`Câu ${qNumber}: Thiếu nội dung câu hỏi`);
-      return;
-    }
-    if (presentLetters.length < 2) {
-      warnings.push(`Câu ${qNumber}: Chưa nhận diện đủ phương án trả lời (tối thiểu 2 phương án)`);
-      return;
-    }
-
-    const resolvedKeyLetter = inlineAnswerLetter || answerKey[qNumber];
-    if (resolvedKeyLetter && optionsMap[resolvedKeyLetter]) {
-      presentLetters.forEach((l) => {
-        if (optionsMap[l]) optionsMap[l].isCorrect = l === resolvedKeyLetter;
-      });
-    }
-
-    const hasExplicitCorrect = presentLetters.some((l) => optionsMap[l]?.isCorrect);
-    const answers = presentLetters.map((l, aIdx) => ({
-      id: String(aIdx + 1),
-      text: optionsMap[l]?.text.trim() || "",
-      isCorrect: hasExplicitCorrect ? Boolean(optionsMap[l]?.isCorrect) : aIdx === 0,
-    }));
-
-    questions.push({
-      localId: `parsed-${qNumber}-${idx}-${now}`,
-      number: qNumber,
-      level,
-      content,
-      answers,
-      hasExplicitCorrect,
-    });
-  });
-
-  return { questions, warnings };
-};
+const decodeHtmlEntities = (str) =>
+  String(str || "")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
 
 const normalizeAiQuestions = (rawQuestions) => {
   if (!Array.isArray(rawQuestions)) return [];
@@ -399,49 +90,50 @@ const normalizeAiQuestions = (rawQuestions) => {
   rawQuestions.forEach((item, idx) => {
     const content = typeof item?.content === "string" ? item.content.trim() : "";
     const rawAnswers = Array.isArray(item?.answers) ? item.answers : [];
+
     const cleanedAnswers = rawAnswers
       .slice(0, 4)
-      .map((a, aIdx) => {
+      .map((a) => {
         const rawText = typeof a?.text === "string" ? a.text : String(a?.content || "");
         const strippedText = rawText
           .trim()
           .replace(/^\*?\s*(?:\([A-Da-d]\)|[A-Da-d]\s*\*?\s*[.):])\s*/, "")
           .trim();
-        return {
-          id: String(aIdx + 1),
-          text: strippedText,
-          isCorrect: Boolean(a?.isCorrect),
-        };
+        return { text: strippedText, isCorrect: Boolean(a?.isCorrect) };
       })
       .filter((a) => a.text.length > 0);
 
     if (!content || cleanedAnswers.length < 2) return;
 
-    // Đảm bảo chỉ có đúng 1 đáp án đúng (hệ thống hiện là trắc nghiệm 1 lựa chọn)
-    let firstTrueIdx = cleanedAnswers.findIndex((a) => a.isCorrect);
-    const hadCorrectFlag = firstTrueIdx !== -1;
-    if (!hadCorrectFlag) {
-      firstTrueIdx = 0;
-    }
-    cleanedAnswers.forEach((a, aIdx) => {
-      a.id = String(aIdx + 1);
-      a.isCorrect = aIdx === firstTrueIdx;
-    });
+    // Hệ thống là trắc nghiệm 1 đáp án đúng
+    let correctIdx = cleanedAnswers.findIndex((a) => a.isCorrect);
+    const aiMarkedCorrect = correctIdx !== -1;
+    if (!aiMarkedCorrect) correctIdx = 0;
 
-    const answerInferred = Boolean(item?.answerInferred) || !hadCorrectFlag;
+    const answers = cleanedAnswers.map((a, aIdx) => ({
+      id: String(aIdx + 1),
+      text: a.text,
+      isCorrect: aIdx === correctIdx,
+    }));
+
+    const inferred = Boolean(item?.answerInferred) || !aiMarkedCorrect;
 
     normalized.push({
       localId: `ai-${idx + 1}-${now}`,
       number: Number(item?.number) || idx + 1,
       level: normalizeLevel(item?.level, "Dễ"),
       content,
-      answers: cleanedAnswers,
-      hasExplicitCorrect: !answerInferred,
+      answers,
+      hasExplicitCorrect: !inferred,
     });
   });
 
   return normalized;
 };
+
+// ---------------------------------------------------------------------------
+// Đọc JSON từ phản hồi Gemini (có cứu dữ liệu khi bị cắt cụt do giới hạn token)
+// ---------------------------------------------------------------------------
 
 const extractJsonFromGeminiText = (candidateText) => {
   const cleaned = String(candidateText || "")
@@ -450,16 +142,42 @@ const extractJsonFromGeminiText = (candidateText) => {
     .trim();
 
   try {
-    return JSON.parse(cleaned);
+    return { data: JSON.parse(cleaned), truncated: false };
   } catch {
-    const firstBrace = cleaned.indexOf("{");
-    const lastBrace = cleaned.lastIndexOf("}");
-    if (firstBrace !== -1 && lastBrace > firstBrace) {
-      return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
-    }
+    // tiếp tục thử cứu dữ liệu
+  }
+
+  const firstBrace = cleaned.indexOf("{");
+  if (firstBrace === -1) {
     throw new Error("Phản hồi AI không phải JSON hợp lệ");
   }
+  const body = cleaned.slice(firstBrace);
+
+  try {
+    const lastBrace = body.lastIndexOf("}");
+    if (lastBrace > 0) {
+      return { data: JSON.parse(body.slice(0, lastBrace + 1)), truncated: false };
+    }
+  } catch {
+    // tiếp tục
+  }
+
+  // Phản hồi bị cắt giữa chừng: giữ lại các câu hỏi đã hoàn chỉnh
+  const closers = [...body.matchAll(/\]\s*\}/g)].slice(-200).reverse();
+  for (const m of closers) {
+    try {
+      const candidate = `${body.slice(0, m.index + m[0].length)}]}`;
+      return { data: JSON.parse(candidate), truncated: true };
+    } catch {
+      // thử vị trí kế trước
+    }
+  }
+  throw new Error("Phản hồi AI không phải JSON hợp lệ");
 };
+
+// ---------------------------------------------------------------------------
+// Prompt
+// ---------------------------------------------------------------------------
 
 const buildGeminiPrompt = () => `Bạn là AI chuyên gia bóc tách và hiểu ngữ nghĩa đề thi trắc nghiệm (tiếng Việt và tiếng Anh) từ MỌI định dạng tài liệu — KỂ CẢ tài liệu KHÔNG theo khuôn mẫu chuẩn.
 
@@ -482,255 +200,390 @@ Hãy đọc kỹ tài liệu đầu vào và trích xuất TOÀN BỘ câu hỏi
 }
 
 QUY TẮC QUAN TRỌNG (xử lý đề tự do / không đúng mẫu):
-1. Tài liệu có thể viết hoàn toàn tự do: không có chữ "Câu 1:", đánh số bằng 1., 1), I., gạch đầu dòng, câu hỏi dính liền đáp án trên cùng dòng, bảng biểu, 2 cột, chữ thường a) b) c) d), lỗi ngắt dòng OCR hoặc thiếu dấu chấm câu. Hãy dùng khả năng hiểu ngôn ngữ để phân tách chính xác đâu là CÂU HỎI và đâu là CÁC PHƯƠNG ÁN TRẢ LỜI.
+1. Tài liệu có thể viết hoàn toàn tự do: không có chữ "Câu 1:", đánh số bằng 1., 1), I., gạch đầu dòng, danh sách tự động của Word (các dòng bắt đầu bằng "• " là mục danh sách và thường chính là các phương án trả lời), câu hỏi dính liền đáp án trên cùng dòng, bảng biểu (các ô cách nhau bởi " | "), 2 cột, chữ thường a) b) c) d), lỗi ngắt dòng. Hãy dùng khả năng hiểu ngôn ngữ để phân tách chính xác đâu là CÂU HỎI và đâu là CÁC PHƯƠNG ÁN TRẢ LỜI.
 2. Tự động BỎ QUA phần không phải câu hỏi: tiêu đề trường/lớp/sở giáo dục, tên đề thi, thời gian làm bài, mã đề, hướng dẫn làm bài, họ tên học sinh, số trang, lời chúc.
 3. Giữ nguyên chính xác công thức, ký hiệu toán học/lập trình (như O(log n), x², H2O, delete[]) và dấu tiếng Việt.
-4. Giữ đúng số phương án thực có của câu hỏi (thường là 4 phương án, hoặc 2–3 phương án với câu Đúng/Sai; tối đa 4 phương án), KHÔNG tự bịa thêm phương án rác.
+4. Giữ đúng số phương án thực có của câu hỏi (thường là 4; câu Đúng/Sai có thể chỉ 2–3; tối đa 4), KHÔNG tự bịa thêm phương án.
 5. Xác định đáp án đúng (đúng 1 phương án isCorrect=true):
-   - Ưu tiên nhận diện mọi dấu hiệu có trong tài liệu: dấu *, thẻ in đậm (<b>/<strong>), gạch chân (<u>), chữ màu đỏ/highlight (nếu là ảnh/PDF), dòng "Đáp án: ..." ngay dưới câu, hoặc bảng đáp án cuối tài liệu -> đặt "answerInferred": false.
-   - Nếu tài liệu KHÔNG đánh dấu đáp án đúng cho câu đó: hãy dùng kiến thức chuyên môn của bạn để chọn đáp án chính xác nhất làm isCorrect=true và đặt "answerInferred": true để giáo viên biết và kiểm tra lại.
+   - Ưu tiên mọi dấu hiệu có trong tài liệu: dấu *, thẻ in đậm <b>, gạch chân <u>, chữ màu/highlight (nếu là ảnh/PDF), dòng "Đáp án: ..." dưới câu, hoặc bảng đáp án cuối tài liệu -> đặt "answerInferred": false.
+   - Nếu tài liệu KHÔNG đánh dấu đáp án đúng cho câu đó: dùng kiến thức chuyên môn chọn đáp án chính xác nhất làm isCorrect=true và đặt "answerInferred": true để giáo viên kiểm tra lại.
 6. Độ khó: nếu đề có nhãn [Dễ], [Trung bình], [Khó], [Rất khó] thì dùng đúng nhãn đó; nếu không ghi thì tự đánh giá theo thang Bloom.
-7. Chỉ trả về JSON thuần đúng cấu trúc trên, tuyệt đối không giải thích thêm, không bọc markdown.`;
+7. Chỉ trả về JSON thuần đúng cấu trúc trên, không giải thích thêm, không bọc markdown. Nếu tài liệu hoàn toàn không có câu hỏi trắc nghiệm thì trả {"questions": []}.`;
 
-const splitTextIntoChunks = (text, maxChunkChars = MAX_CHUNK_CHARS) => {
+// ---------------------------------------------------------------------------
+// Chia đề dài thành nhiều phần (cắt đúng ranh giới câu hỏi) để gọi song song
+// ---------------------------------------------------------------------------
+
+const QUESTION_START_HINT = /^(?:<b>)?\s*(?:Câu(?:\s+hỏi)?|Bài|Question|Q)\s*\.?\s*\d+|^(?:<b>)?\s*\d{1,3}\s*[.):]\s+\S/i;
+
+const splitTextIntoChunks = (text) => {
   const input = String(text || "").trim();
-  if (input.length <= maxChunkChars) return [input];
+  if (input.length <= MAX_CHUNK_CHARS) return [input];
 
-  const paragraphs = input.split(/\n{2,}/);
+  const lines = input.split("\n");
   const chunks = [];
-  let current = "";
+  let current = [];
+  let currentLen = 0;
 
-  for (const para of paragraphs) {
-    if (current && current.length + para.length + 2 > maxChunkChars) {
-      chunks.push(current.trim());
-      current = para;
-      if (chunks.length >= MAX_CHUNKS - 1) {
-        // Gộp phần còn lại vào chunk cuối (giới hạn dung lượng an toàn)
-        break;
+  const flush = () => {
+    if (current.length > 0) {
+      chunks.push(current.join("\n").trim());
+      current = [];
+      currentLen = 0;
+    }
+  };
+
+  for (const rawLine of lines) {
+    // Dòng quá dài bất thường -> cắt cứng
+    const pieces = rawLine.length > MAX_CHUNK_CHARS ? rawLine.match(new RegExp(`.{1,${MAX_CHUNK_CHARS}}`, "gs")) || [] : [rawLine];
+    for (const line of pieces) {
+      const startsQuestion = QUESTION_START_HINT.test(line.trim());
+      if (
+        currentLen > 0 &&
+        (currentLen + line.length + 1 > MAX_CHUNK_CHARS ||
+          (currentLen > MAX_CHUNK_CHARS * 0.75 && startsQuestion))
+      ) {
+        flush();
       }
-    } else {
-      current = current ? `${current}\n\n${para}` : para;
+      current.push(line);
+      currentLen += line.length + 1;
     }
   }
-  if (current.trim()) {
-    chunks.push(current.trim().slice(0, maxChunkChars + 4000));
-  }
-  return chunks.slice(0, MAX_CHUNKS);
+  flush();
+
+  return chunks.filter(Boolean);
 };
 
-const callGeminiSingleRequest = async ({ apiKey, model, parts }) => {
-  const cleanModel = String(model || "").replace(/^models\//, "").trim();
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent`;
+// ---------------------------------------------------------------------------
+// Gọi Gemini
+// ---------------------------------------------------------------------------
 
+class GeminiError extends Error {
+  constructor(message, status = null) {
+    super(message);
+    this.name = "GeminiError";
+    this.status = status;
+  }
+}
+
+const isApiKeyProblem = (err) =>
+  err instanceof GeminiError &&
+  (err.status === 401 ||
+    err.status === 403 ||
+    (err.status === 400 && /api[\s_-]?key|API_KEY_INVALID|permission/i.test(err.message)));
+
+const scoreGeminiModelName = (shortName) => {
+  const lower = String(shortName || "").toLowerCase();
+  if (!lower.startsWith("gemini-")) return -1;
+  if (EXCLUDED_MODEL_SUBSTRINGS.some((bad) => lower.includes(bad))) return -1;
+
+  let score = 100;
+  const verMatch = lower.match(/^gemini-(\d+)(?:\.(\d+))?/);
+  if (verMatch) {
+    score += (Number(verMatch[1]) || 0) * 100 + (Number(verMatch[2]) || 0) * 10;
+  }
+  if (lower === "gemini-flash-latest") score += 420;
+  else if (lower === "gemini-flash-lite-latest") score += 360;
+  if (lower.includes("-flash")) score += 60;
+  if (lower.includes("-lite")) score -= 12;
+  if (lower.includes("-preview") || lower.includes("-exp")) score -= 8;
+  if (/-\d{3}$|-\d{2}-\d{2}$/.test(lower)) score -= 25;
+  return score;
+};
+
+const discoverAvailableGeminiModels = async (apiKey) => {
+  const fingerprint = `${apiKey.slice(0, 8)}:${apiKey.slice(-6)}`;
+  const now = Date.now();
+  if (
+    cachedDiscoveredModels.fingerprint === fingerprint &&
+    cachedDiscoveredModels.models.length > 0 &&
+    now - cachedDiscoveredModels.fetchedAt < GEMINI_MODELS_CACHE_TTL_MS
+  ) {
+    return cachedDiscoveredModels.models;
+  }
+
+  try {
+    const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=100", {
+      method: "GET",
+      headers: { "x-goog-api-key": apiKey },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    const rawModels = Array.isArray(data?.models) ? data.models : [];
+
+    const ranked = rawModels
+      .filter(
+        (m) =>
+          Array.isArray(m?.supportedGenerationMethods) &&
+          m.supportedGenerationMethods.includes("generateContent") &&
+          typeof m?.name === "string",
+      )
+      .map((m) => m.name.replace(/^models\//, "").trim())
+      .map((name) => ({ name, score: scoreGeminiModelName(name) }))
+      .filter((item) => item.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .map((item) => item.name);
+
+    const unique = Array.from(new Set(ranked)).slice(0, 6);
+    if (unique.length > 0) {
+      cachedDiscoveredModels = { fingerprint, fetchedAt: now, models: unique };
+    }
+    return unique;
+  } catch {
+    return [];
+  }
+};
+
+const postGemini = async ({ apiKey, model, parts, deadlineAt, thinkingLow }) => {
+  const remaining = deadlineAt - Date.now();
+  if (remaining < 3000) {
+    const timeoutErr = new Error("Hết thời gian chờ Gemini AI");
+    timeoutErr.name = "TimeoutError";
+    throw timeoutErr;
+  }
+
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const response = await fetch(endpoint, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-goog-api-key": apiKey,
-    },
+    headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
     body: JSON.stringify({
       contents: [{ role: "user", parts }],
       generationConfig: {
         temperature: 0.1,
-        maxOutputTokens: 8192,
+        maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS,
         responseMimeType: "application/json",
+        // Gemini 3.x mặc định "suy nghĩ" rất lâu -> hạ mức suy nghĩ để bóc tách nhanh, tránh timeout
+        ...(thinkingLow ? { thinkingConfig: { thinkingLevel: "low" } } : {}),
       },
     }),
-    signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
+    signal: AbortSignal.timeout(remaining),
   });
 
   if (!response.ok) {
-    const errText = await response.text().catch(() => "");
-    const err = new Error(`Gemini API lỗi (${response.status}): ${errText.slice(0, 180)}`);
-    err.status = response.status;
-    throw err;
+    let apiMessage = "";
+    try {
+      const body = await response.json();
+      apiMessage = body?.error?.message || "";
+    } catch {
+      apiMessage = await response.text().catch(() => "");
+    }
+    throw new GeminiError(String(apiMessage).slice(0, 220) || `HTTP ${response.status}`, response.status);
   }
 
   const payload = await response.json();
+  if (payload?.promptFeedback?.blockReason) {
+    throw new GeminiError(`Nội dung bị Gemini từ chối xử lý (${payload.promptFeedback.blockReason})`, 422);
+  }
   const candidateText =
     payload?.candidates?.[0]?.content?.parts
-      ?.map((p) => p.text || "")
+      ?.filter((p) => !p.thought)
+      .map((p) => p.text || "")
       .join("\n")
       .trim() || "";
-
   if (!candidateText) {
-    throw new Error("Gemini không trả về nội dung nhận dạng");
+    throw new GeminiError("Gemini không trả về nội dung nhận dạng", 502);
   }
 
-  const parsed = extractJsonFromGeminiText(candidateText);
-  return normalizeAiQuestions(parsed?.questions || parsed);
+  const { data, truncated } = extractJsonFromGeminiText(candidateText);
+  return { questions: normalizeAiQuestions(data?.questions || data), truncated };
 };
 
-const callGeminiExtractor = async ({ mimeType, base64Data, rawText, richMarkup }) => {
-  const apiKey = process.env.GEMINI_API_KEY ? String(process.env.GEMINI_API_KEY).trim() : "";
-  if (!apiKey) {
-    return null;
+const callGeminiSingleRequest = async (args) => {
+  const mode = modelThinkingMode.get(args.model);
+  const tryLow = mode !== "off";
+  try {
+    const result = await postGemini({ ...args, thinkingLow: tryLow });
+    if (tryLow) modelThinkingMode.set(args.model, "low");
+    return result;
+  } catch (err) {
+    // Model không hỗ trợ thinkingLevel -> thử lại ngay không kèm thinkingConfig
+    if (tryLow && err instanceof GeminiError && err.status === 400 && /thinking/i.test(err.message)) {
+      modelThinkingMode.set(args.model, "off");
+      return await postGemini({ ...args, thinkingLow: false });
+    }
+    throw err;
   }
+};
 
-  const envModel = process.env.GEMINI_MODEL
-    ? String(process.env.GEMINI_MODEL).replace(/^models\//, "").trim()
-    : "";
-  // Tự động dò danh sách model khả dụng cho API Key hiện tại (tránh lỗi 404 khi Google ngừng hỗ trợ model cũ)
-  const discoveredModels = await discoverAvailableGeminiModels(apiKey);
-  const staticFallbacks = [
-    "gemini-flash-latest",
-    "gemini-3.5-flash",
-    "gemini-3-flash",
-    "gemini-3.5-flash-lite",
-    "gemini-2.5-flash",
-  ];
+const runWithModelFallback = async ({ apiKey, candidateModels, parts, deadlineAt }) => {
+  let lastError = null;
+  for (const model of candidateModels) {
+    try {
+      const result = await callGeminiSingleRequest({ apiKey, model, parts, deadlineAt });
+      return { ...result, model };
+    } catch (err) {
+      lastError = err;
+      if (isApiKeyProblem(err)) throw err;
+      // Chỉ đổi sang model khác khi model hiện tại không dùng được / quá tải / hết hạn mức riêng
+      const switchable =
+        err instanceof GeminiError && [400, 404, 429, 500, 502, 503].includes(err.status);
+      if (!switchable) throw err;
+    }
+  }
+  throw lastError || new GeminiError("Không thể kết nối Gemini AI", 502);
+};
+
+const mapWithConcurrency = async (items, limit, worker) => {
+  const results = new Array(items.length);
+  let cursor = 0;
+  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (cursor < items.length) {
+      const idx = cursor++;
+      results[idx] = await worker(items[idx], idx);
+    }
+  });
+  await Promise.all(runners);
+  return results;
+};
+
+const callGeminiExtractor = async ({ mimeType, base64Data, text }) => {
+  const apiKey = String(process.env.GEMINI_API_KEY || "").trim();
+  const deadlineAt = Date.now() + GEMINI_TOTAL_BUDGET_MS;
+
+  const envModel = String(process.env.GEMINI_MODEL || "").replace(/^models\//, "").trim();
+  const discovered = await discoverAvailableGeminiModels(apiKey);
   const candidateModels = Array.from(
-    new Set([
-      ...(envModel ? [envModel] : []),
-      ...discoveredModels,
-      ...staticFallbacks,
-    ]),
-  ).slice(0, 6);
+    new Set([...(envModel ? [envModel] : []), ...discovered, ...STATIC_MODEL_FALLBACKS]),
+  ).slice(0, 5);
 
   const prompt = buildGeminiPrompt();
 
-  const runWithModelFallback = async (parts) => {
-    let lastError = null;
-    for (const model of candidateModels) {
-      try {
-        const questions = await callGeminiSingleRequest({ apiKey, model, parts });
-        return { questions, model };
-      } catch (err) {
-        lastError = err;
-        // Chỉ thử model kế tiếp khi gặp lỗi model không tồn tại/ngừng hỗ trợ (404), hết quota hoặc quá tải (429/500/503)
-        if (![400, 404, 429, 500, 503].includes(err?.status)) {
-          throw err;
-        }
-      }
-    }
-    throw lastError || new Error("Không thể kết nối Gemini AI");
-  };
+  // Chế độ đa phương thức (PDF / Ảnh)
+  if (base64Data && mimeType) {
+    const res = await runWithModelFallback({
+      apiKey,
+      candidateModels,
+      deadlineAt,
+      parts: [{ text: prompt }, { inline_data: { mime_type: mimeType, data: base64Data } }],
+    });
+    return { questions: res.questions, model: res.model, truncated: res.truncated };
+  }
 
-  // 1. Chế độ đa phương thức (PDF / Ảnh)
-  if (base64Data && mimeType && !rawText && !richMarkup) {
-    const parts = [
-      { text: prompt },
-      {
-        inline_data: {
-          mime_type: mimeType,
-          data: base64Data,
+  // Chế độ văn bản (Word / TXT)
+  const chunks = splitTextIntoChunks(text);
+  if (chunks.length > MAX_CHUNKS) {
+    throw new ApiError(
+      400,
+      `Đề thi quá dài (${chunks.length} phần). Vui lòng chia nhỏ tệp thành nhiều đề rồi tải lên lần lượt.`,
+    );
+  }
+
+  const chunkResults = await mapWithConcurrency(chunks, GEMINI_CONCURRENCY, (chunk, idx) =>
+    runWithModelFallback({
+      apiKey,
+      candidateModels,
+      deadlineAt,
+      parts: [
+        { text: prompt },
+        {
+          text:
+            chunks.length > 1
+              ? `\n--- NỘI DUNG TÀI LIỆU (Phần ${idx + 1}/${chunks.length}) ---\n${chunk}`
+              : `\n--- NỘI DUNG TÀI LIỆU ---\n${chunk}`,
         },
-      },
-    ];
-    return await runWithModelFallback(parts);
-  }
-
-  // 2. Chế độ văn bản / Word HTML (hỗ trợ tự động chia đoạn cho đề dài)
-  const sourceText = richMarkup || rawText || "";
-  if (!sourceText.trim()) return null;
-
-  const chunks = splitTextIntoChunks(sourceText);
-  const allQuestions = [];
-  let usedModel = candidateModels[0] || "gemini-flash-latest";
-
-  for (let i = 0; i < chunks.length; i++) {
-    const chunkLabel =
-      chunks.length > 1
-        ? `\n--- NỘI DUNG TÀI LIỆU (Phần ${i + 1}/${chunks.length}) ---\n`
-        : "\n--- NỘI DUNG TÀI LIỆU ---\n";
-    const parts = [{ text: prompt }, { text: `${chunkLabel}${chunks[i]}` }];
-    const chunkRes = await runWithModelFallback(parts);
-    usedModel = chunkRes.model;
-    allQuestions.push(...chunkRes.questions);
-  }
-
-  // Đánh số lại tuần tự sạch đẹp khi ghép nhiều đoạn
-  const renumbered = allQuestions.map((q, idx) => ({
-    ...q,
-    number: idx + 1,
-    localId: `ai-${idx + 1}-${Date.now()}`,
-  }));
-
-  return {
-    questions: renumbered,
-    model: usedModel,
-  };
-};
-
-const decodeHtmlEntities = (str) =>
-  String(str || "")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
-
-/**
- * Trích xuất file Word (.docx) thành cả 2 dạng:
- * - richMarkup: giữ lại thẻ ngữ nghĩa (<b>, <u>, <li>, <table>) để Gemini AI hiểu đáp án được in đậm/gạch chân dù đề viết tự do.
- * - rawText: văn bản phẳng đã đánh dấu * cho phương án in đậm/gạch chân để bộ dự phòng Regex đọc được.
- */
-const extractDocxContent = async (buffer) => {
-  const htmlRes = await mammoth.convertToHtml({ buffer });
-  const rawHtml = String(htmlRes?.value || "");
-
-  // Dạng gọn giữ nguyên in đậm/gạch chân cho Gemini AI
-  const richMarkup = cleanExtractedText(
-    decodeHtmlEntities(
-      rawHtml
-        .replace(/<strong\b[^>]*>/gi, "<b>")
-        .replace(/<\/strong>/gi, "</b>")
-        .replace(/<b\b[^>]*>/gi, "<b>")
-        .replace(/<u\b[^>]*>/gi, "<u>")
-        .replace(/<br\s*\/?>/gi, "\n")
-        .replace(/<\/(?:p|div|li|tr|h[1-6])>/gi, "\n")
-        .replace(/<\/(?:td|th)>/gi, " | ")
-        .replace(/<(?!\/?(?:b|u)\b)[^>]+>/gi, "")
-        .replace(/<b>\s*<\/b>/gi, "")
-        .replace(/<u>\s*<\/u>/gi, ""),
-    ),
+      ],
+    }),
   );
 
-  // Đánh dấu * cho phương án có chữ cái hoặc nội dung được in đậm/gạch chân trong chế độ dự phòng Regex
-  let markedHtml = rawHtml
-    // <strong>A.</strong> hoặc <u>B)</u>
-    .replace(
-      /<(strong|b|u)\b[^>]*>\s*(\*?\s*(?:\([A-Da-d]\)|[A-Da-d]\s*[.):]))\s*<\/\1>/gi,
-      (_, _tag, optPrefix) => (optPrefix.includes("*") ? optPrefix : `*${optPrefix.trim()}`),
-    )
-    // <strong>A. Hà Nội</strong> hoặc <u>B. TP.HCM</u>
-    .replace(
-      /<(strong|b|u)\b[^>]*>\s*(\*?\s*(?:\([A-Da-d]\)|[A-Da-d]\s*[.):])\s+[^<]{1,200})<\/\1>/gi,
-      (_, _tag, fullOpt) => (fullOpt.trim().startsWith("*") ? fullOpt : `*${fullOpt.trim()}`),
-    );
-
-  const plainText = markedHtml
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(?:p|div|li|tr|h[1-6])>/gi, "\n")
-    .replace(/<\/(?:td|th)>/gi, "   ")
-    .replace(/<[^>]+>/g, "");
+  const now = Date.now();
+  const questions = chunkResults
+    .flatMap((r) => r.questions)
+    .map((q, idx) => ({ ...q, number: idx + 1, localId: `ai-${idx + 1}-${now}` }));
 
   return {
-    richMarkup,
-    rawText: cleanExtractedText(decodeHtmlEntities(plainText)),
+    questions,
+    model: chunkResults[0]?.model || candidateModels[0],
+    truncated: chunkResults.some((r) => r.truncated),
   };
 };
 
-const extractPdfText = async (buffer) => {
-  const parser = new PDFParse({ data: buffer });
-  try {
-    const result = await parser.getText();
-    return cleanExtractedText(result?.text || "");
-  } finally {
-    await parser.destroy().catch(() => {});
+// ---------------------------------------------------------------------------
+// Trích văn bản từ Word
+// ---------------------------------------------------------------------------
+
+/**
+ * Chuyển DOCX -> văn bản giàu ngữ nghĩa cho AI:
+ * - Giữ <b> (in đậm) và <u> (gạch chân) để AI nhận ra đáp án được tô nổi.
+ * - Danh sách tự động của Word (A. B. C. D. không nằm trong chữ) -> dòng bắt đầu bằng "• ".
+ * - Bảng -> các ô cách nhau bởi " | ".
+ */
+const extractDocxText = async (buffer) => {
+  const htmlRes = await mammoth.convertToHtml(
+    { buffer },
+    {
+      styleMap: ["u => u", "strike => s"],
+      convertImage: mammoth.images.imgElement(() => ({ src: "" })),
+    },
+  );
+  const html = String(htmlRes?.value || "");
+
+  const text = html
+    .replace(/<img\b[^>]*>/gi, "")
+    .replace(/<strong\b[^>]*>/gi, "<b>")
+    .replace(/<\/strong>/gi, "</b>")
+    .replace(/<b\b[^>]*>/gi, "<b>")
+    .replace(/<u\b[^>]*>/gi, "<u>")
+    .replace(/<li\b[^>]*>/gi, "• ")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(?:p|div|li|tr|h[1-6]|ol|ul|table)>/gi, "\n")
+    .replace(/<\/(?:td|th)>/gi, " | ")
+    .replace(/<(?!\/?(?:b|u)\b)[^>]+>/gi, "")
+    .replace(/<b>\s*<\/b>/gi, "")
+    .replace(/<u>\s*<\/u>/gi, "");
+
+  return cleanExtractedText(decodeHtmlEntities(text));
+};
+
+// ---------------------------------------------------------------------------
+// Chuyển lỗi kỹ thuật -> thông báo dễ hiểu cho người dùng
+// ---------------------------------------------------------------------------
+
+const toApiError = (err) => {
+  if (err instanceof ApiError) return err;
+
+  if (err?.name === "TimeoutError" || err?.name === "AbortError") {
+    return new ApiError(
+      504,
+      "Gemini AI phản hồi quá lâu (quá 85 giây) nên chưa nhận dạng được. Vui lòng thử lại, hoặc chia nhỏ đề / dùng tệp nhẹ hơn.",
+    );
   }
+  if (isApiKeyProblem(err)) {
+    return new ApiError(
+      502,
+      "GEMINI_API_KEY trên máy chủ không hợp lệ hoặc chưa được cấp quyền. Vui lòng kiểm tra lại key trong Google AI Studio và biến môi trường.",
+    );
+  }
+  if (err instanceof GeminiError) {
+    if (err.status === 429) {
+      return new ApiError(
+        429,
+        "Gemini AI đang hết hạn mức sử dụng (quota) tạm thời. Vui lòng đợi khoảng 1 phút rồi thử lại.",
+      );
+    }
+    if (err.status === 404) {
+      return new ApiError(
+        502,
+        "Không tìm thấy model Gemini khả dụng cho API key này. Hãy để trống biến GEMINI_MODEL để hệ thống tự chọn model mới nhất.",
+      );
+    }
+    return new ApiError(502, `Gemini AI chưa nhận dạng được tệp: ${err.message}`);
+  }
+  if (err instanceof TypeError || /fetch failed|ENOTFOUND|ECONN|network/i.test(String(err?.message))) {
+    return new ApiError(502, "Máy chủ không kết nối được tới Gemini AI. Vui lòng thử lại sau ít phút.");
+  }
+  if (err instanceof SyntaxError || /JSON/i.test(String(err?.message))) {
+    return new ApiError(502, "Gemini AI trả về dữ liệu không đọc được. Vui lòng thử lại.");
+  }
+  console.error("Lỗi nhận dạng đề thi:", err);
+  return new ApiError(500, "Không thể nhận dạng tệp đề thi. Vui lòng thử lại.");
 };
 
-const extractImageTextWithOcr = async (buffer) => {
-  const Tesseract = require("tesseract.js");
-  const result = await Tesseract.recognize(buffer, "vie+eng");
-  return cleanExtractedText(result?.data?.text || "");
-};
+// ---------------------------------------------------------------------------
+// Điểm vào chính
+// ---------------------------------------------------------------------------
 
-const parseUploadedExamFile = async ({ fileName, mimeType, base64Data, preferAi = true }) => {
+const parseUploadedExamFile = async ({ fileName, mimeType, base64Data }) => {
   const safeName = typeof fileName === "string" ? fileName.trim() : "";
   const ext = safeName.split(".").pop()?.toLowerCase() || "";
   const allowedExts = ["pdf", "docx", "txt", "png", "jpg", "jpeg"];
@@ -738,7 +591,6 @@ const parseUploadedExamFile = async ({ fileName, mimeType, base64Data, preferAi 
   if (!ext || !allowedExts.includes(ext)) {
     throw new ApiError(400, "Định dạng file chưa hỗ trợ. Hỗ trợ: PDF, DOCX, TXT, PNG, JPG.");
   }
-
   if (!base64Data || typeof base64Data !== "string") {
     throw new ApiError(400, "Thiếu dữ liệu tệp tin tải lên");
   }
@@ -760,136 +612,73 @@ const parseUploadedExamFile = async ({ fileName, mimeType, base64Data, preferAi 
     );
   }
 
-  const hasGeminiKey = Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim());
+  if (!String(process.env.GEMINI_API_KEY || "").trim()) {
+    throw new ApiError(
+      503,
+      "Chức năng tạo đề từ file bắt buộc dùng Gemini AI nhưng máy chủ chưa cấu hình GEMINI_API_KEY. Vui lòng liên hệ quản trị viên.",
+    );
+  }
+
+  const isBinaryForAi = ["pdf", "png", "jpg", "jpeg"].includes(ext);
+  if (isBinaryForAi && buffer.length > MAX_BINARY_FILE_BYTES) {
+    throw new ApiError(400, "Tệp PDF/ảnh vượt quá 14MB nên AI không xử lý được. Vui lòng nén hoặc chia nhỏ tệp.");
+  }
+
   const normalizedMime =
-    mimeType ||
-    (ext === "pdf"
+    ext === "pdf"
       ? "application/pdf"
       : ext === "png"
         ? "image/png"
         : ext === "jpg" || ext === "jpeg"
           ? "image/jpeg"
-          : ext === "docx"
-            ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-            : "text/plain");
+          : mimeType || "";
 
-  const warnings = [];
-
-  // 1. ƯU TIÊN GEMINI AI CHO MỌI LOẠI FILE (PDF, Ảnh, DOCX, TXT) khi đã cấu hình GEMINI_API_KEY
-  // Giúp nhận diện chính xác cả các đề viết tự do không theo khuôn mẫu cố định!
-  let docxExtracted = null;
-  let txtExtracted = "";
-
-  if (hasGeminiKey && preferAi) {
-    try {
-      let aiResult = null;
-      if (["pdf", "png", "jpg", "jpeg"].includes(ext)) {
-        aiResult = await callGeminiExtractor({
-          mimeType: normalizedMime,
-          base64Data: cleanBase64,
-        });
-      } else if (ext === "docx") {
-        docxExtracted = await extractDocxContent(buffer);
-        if (docxExtracted.richMarkup.length > 10) {
-          aiResult = await callGeminiExtractor({
-            richMarkup: docxExtracted.richMarkup,
-          });
-        }
-      } else if (ext === "txt") {
-        txtExtracted = cleanExtractedText(buffer.toString("utf-8"));
-        if (txtExtracted.length > 10) {
-          aiResult = await callGeminiExtractor({
-            rawText: txtExtracted,
-          });
-        }
+  try {
+    let aiResult;
+    if (isBinaryForAi) {
+      aiResult = await callGeminiExtractor({ mimeType: normalizedMime, base64Data: cleanBase64 });
+    } else {
+      const text =
+        ext === "docx"
+          ? await extractDocxText(buffer)
+          : cleanExtractedText(buffer.toString("utf-8"));
+      if (text.replace(/<\/?[bu]>/g, "").trim().length < 10) {
+        throw new ApiError(
+          400,
+          "Không đọc được chữ trong tệp này (có thể toàn bộ nội dung là hình ảnh). Hãy xuất tệp thành PDF hoặc chụp ảnh rồi tải lên.",
+        );
       }
+      aiResult = await callGeminiExtractor({ text });
+    }
 
-      if (aiResult && aiResult.questions.length > 0) {
-        const inferredCount = aiResult.questions.filter((q) => !q.hasExplicitCorrect).length;
-        if (inferredCount > 0) {
-          warnings.push(
-            `Có ${inferredCount} câu hỏi không đánh dấu đáp án trong tệp — AI đã tự gợi ý đáp án đúng, thầy/cô vui lòng rà soát lại.`,
-          );
-        }
-        return {
-          engine: "gemini-ai",
-          engineLabel: `Gemini AI nhận dạng tự do (${aiResult.model})`,
-          aiConfigured: true,
-          questions: aiResult.questions,
-          warnings,
-        };
-      }
-    } catch (err) {
+    const warnings = [];
+    const inferredCount = aiResult.questions.filter((q) => !q.hasExplicitCorrect).length;
+    if (inferredCount > 0) {
       warnings.push(
-        `Gemini AI tạm gián đoạn (${err.message}), hệ thống đã tự chuyển sang bộ bóc tách nội bộ.`,
+        `Có ${inferredCount} câu hỏi không đánh dấu đáp án trong tệp — AI đã tự gợi ý đáp án đúng, thầy/cô vui lòng rà soát lại.`,
       );
     }
-  }
-
-  // 2. Bộ bóc tách nội bộ dự phòng (hoạt động không cần API key)
-  let rawText = "";
-  let engine = "local-txt";
-  let engineLabel = "Bóc tách nội bộ (chưa bật Gemini AI)";
-
-  if (ext === "txt") {
-    rawText = txtExtracted || cleanExtractedText(buffer.toString("utf-8"));
-    engine = "local-txt";
-    engineLabel = hasGeminiKey ? "Bóc tách TXT dự phòng" : "Bóc tách TXT nội bộ (chưa gắn Gemini AI)";
-  } else if (ext === "docx") {
-    docxExtracted = docxExtracted || (await extractDocxContent(buffer));
-    rawText = docxExtracted.rawText;
-    engine = "local-docx";
-    engineLabel = hasGeminiKey ? "Bóc tách Word dự phòng" : "Bóc tách Word nội bộ (chưa gắn Gemini AI)";
-  } else if (ext === "pdf") {
-    rawText = await extractPdfText(buffer);
-    engine = "local-pdf";
-    engineLabel = hasGeminiKey ? "Bóc tách PDF dự phòng" : "Bóc tách PDF nội bộ (chưa gắn Gemini AI)";
-  } else if (["png", "jpg", "jpeg"].includes(ext)) {
-    try {
-      rawText = await extractImageTextWithOcr(buffer);
-      engine = "local-ocr";
-      engineLabel = hasGeminiKey
-        ? "OCR Tiếng Việt dự phòng (Tesseract)"
-        : "OCR Tiếng Việt nội bộ (chưa gắn Gemini AI)";
-    } catch (ocrErr) {
-      throw new ApiError(
-        400,
-        hasGeminiKey
-          ? `Không thể đọc ảnh: ${ocrErr.message}`
-          : "Không thể chạy OCR trên ảnh này. Hãy cấu hình GEMINI_API_KEY trên máy chủ để bật AI Vision nhận dạng ảnh chính xác.",
+    if (aiResult.truncated) {
+      warnings.push(
+        "Đề dài nên AI chỉ trả về được một phần câu hỏi. Vui lòng tải lên lại phần đề còn thiếu (chia nhỏ tệp).",
       );
     }
+
+    return {
+      engine: "gemini-ai",
+      engineLabel: `Gemini AI nhận dạng tự do (${aiResult.model})`,
+      aiConfigured: true,
+      questions: aiResult.questions,
+      warnings,
+    };
+  } catch (err) {
+    throw toApiError(err);
   }
-
-  // 3. Nếu PDF scan không có lớp text
-  if (ext === "pdf" && rawText.length < 15) {
-    throw new ApiError(
-      400,
-      hasGeminiKey
-        ? "File PDF này là bản scan ảnh và AI chưa đọc được nội dung rõ ràng. Vui lòng kiểm tra chất lượng ảnh hoặc dùng file Word/PDF có chữ."
-        : "File PDF này là bản scan dạng ảnh (không có lớp chữ). Hãy thêm GEMINI_API_KEY vào biến môi trường máy chủ để bật AI Vision đọc ảnh/scan tự do.",
-    );
-  }
-
-  // 4. Phân tích câu hỏi bằng bộ bóc tách nội bộ (đã mở rộng hỗ trợ nhiều dạng đề tự do hơn)
-  const localResult = parseQuestionsFromText(rawText, "Dễ");
-
-  if (!hasGeminiKey) {
-    warnings.unshift(
-      "Máy chủ chưa cấu hình GEMINI_API_KEY nên đang chạy bộ bóc tách nội bộ. Để AI đọc hiểu tự do mọi định dạng đề thi, hãy thêm GEMINI_API_KEY vào Backend.",
-    );
-  }
-
-  return {
-    engine,
-    engineLabel,
-    aiConfigured: hasGeminiKey,
-    questions: localResult.questions,
-    warnings: [...warnings, ...localResult.warnings],
-  };
 };
 
 module.exports = {
   parseUploadedExamFile,
-  parseQuestionsFromText,
+  splitTextIntoChunks,
+  scoreGeminiModelName,
+  extractJsonFromGeminiText,
 };

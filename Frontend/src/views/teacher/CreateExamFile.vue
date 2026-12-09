@@ -585,9 +585,7 @@ const processFile = async (file: File) => {
       showToast(
         'warning',
         'Không nhận diện được câu hỏi',
-        parsed.aiConfigured
-          ? 'AI chưa tìm thấy câu hỏi trắc nghiệm rõ ràng trong tệp này. Vui lòng kiểm tra lại nội dung tệp.'
-          : 'Máy chủ chưa gắn GEMINI_API_KEY nên bộ đọc nội bộ chưa bóc được bố cục tệp này. Hãy cấu hình GEMINI_API_KEY hoặc dùng bố cục rõ ràng hơn.',
+        'Gemini AI chưa tìm thấy câu hỏi trắc nghiệm rõ ràng trong tệp này. Vui lòng kiểm tra lại nội dung tệp.',
       )
     } else {
       showToast(
