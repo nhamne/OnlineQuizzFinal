@@ -1,5 +1,6 @@
 const prisma = require("../config/db");
 const ApiError = require("../helpers/apiError");
+const { formatDateTimeVN, formatDateVN } = require("../helpers/dateFormat");
 const integrityService = require("./integrityTimeline.service");
 
 const PARTICIPANT_STATUS = {
@@ -95,14 +96,12 @@ const getStudentClasses = async (studentId) => {
         id: cls.id,
         nameClass: cls.name,
         code: cls.join_code || "",
-        joinDate: m.joined_at ? m.joined_at.toLocaleDateString("vi-VN") : "",
+        joinDate: formatDateVN(m.joined_at),
         joinedAt: m.joined_at ? m.joined_at.toISOString() : null,
         nameTeacher: formatFullName(cls.users),
         quantitySession: sessions.length,
         nameSessionRecent: recent ? recent.name : "Chưa có ca thi",
-        timeSessionRecent: recent
-          ? recent.start_time.toLocaleString("vi-VN")
-          : "",
+        timeSessionRecent: recent ? formatDateTimeVN(recent.start_time) : "",
         statusSessionRecent: recentStatus,
       };
     });
@@ -190,7 +189,7 @@ const getStudentClassDetail = async (studentId, classId) => {
     studentCode: `SV-${String(cs.student_id).padStart(4, "0")}`,
     name: formatFullName(cs.users),
     email: cs.users?.email || "",
-    joinDate: cs.joined_at ? cs.joined_at.toLocaleDateString("vi-VN") : "",
+    joinDate: formatDateVN(cs.joined_at),
     isCurrentUser: cs.student_id === sid,
   }));
 
@@ -210,7 +209,7 @@ const getStudentClassDetail = async (studentId, classId) => {
         statusKey: st.key,
         duration: `${s.exams?.duration ?? 0} phút`,
         questionCount: s.exams?._count?.questions ?? 0,
-        startTime: s.start_time.toLocaleString("vi-VN"),
+        startTime: formatDateTimeVN(s.start_time),
         myScore: submitted && submitted.score !== null ? Number(submitted.score) : null,
         myResultId: submitted ? submitted.id : null,
       };
@@ -222,7 +221,7 @@ const getStudentClassDetail = async (studentId, classId) => {
     code: cls.join_code || "",
     nameTeacher: formatFullName(cls.users),
     teacherEmail: cls.users?.email || "",
-    joinDate: membership.joined_at ? membership.joined_at.toLocaleDateString("vi-VN") : "",
+    joinDate: formatDateVN(membership.joined_at),
     quantitySession: sessions.length,
     students,
     sessions,
@@ -281,8 +280,8 @@ const getStudentSessions = async (studentId) => {
           .map((sc) => sc.classes?.name)
           .filter(Boolean)
           .join(", ") || "",
-      startAt: s.start_time.toLocaleString("vi-VN"),
-      finishAt: s.end_time.toLocaleString("vi-VN"),
+      startAt: formatDateTimeVN(s.start_time),
+      finishAt: formatDateTimeVN(s.end_time),
       startTimeIso: s.start_time.toISOString(),
       endTimeIso: s.end_time.toISOString(),
       time: s.exams?.duration ?? 0,
@@ -409,15 +408,15 @@ const getStudentSessionDetail = async (studentId, sessionId) => {
     note: session.note || "",
     status: st.key,
     statusLabel: st.label,
-    startAt: session.start_time.toLocaleString("vi-VN"),
-    finishAt: session.end_time.toLocaleString("vi-VN"),
+    startAt: formatDateTimeVN(session.start_time),
+    finishAt: formatDateTimeVN(session.end_time),
     canStart,
     inProgressParticipantId: inProgress?.id || null,
     attempts: submitted.map((p) => ({
       id: p.id,
       attemptNumber: p.attempt_number ?? 1,
       score: Number(p.score ?? 0),
-      submittedAt: p.submitted_at ? p.submitted_at.toLocaleString("vi-VN") : "",
+      submittedAt: formatDateTimeVN(p.submitted_at),
     })),
   };
 };
@@ -1048,7 +1047,7 @@ const getStudentResults = async (studentId) => {
       score: scoreNum,
       progress: Math.round(scoreNum * 10),
       attemptNumber: p.attempt_number ?? 1,
-      submittedAt: p.submitted_at ? p.submitted_at.toLocaleString("vi-VN") : "",
+      submittedAt: formatDateTimeVN(p.submitted_at),
     };
   });
 
@@ -1219,9 +1218,7 @@ const getStudentResultDetail = async (studentId, idParam) => {
           .join(", ") || "",
       studentName: formatFullName(participant.users),
       teacher: formatFullName(sess.users),
-      submittedAt: participant.submitted_at
-        ? participant.submitted_at.toLocaleString("vi-VN")
-        : "",
+      submittedAt: formatDateTimeVN(participant.submitted_at),
       duration: `${spentMinutes} / ${exam.duration} phút`,
       score: scoreNum,
       grade: getGradeFromScore(scoreNum),

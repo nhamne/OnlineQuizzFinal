@@ -4,6 +4,7 @@ const crypto = require("crypto");
 const ApiError = require("../helpers/apiError");
 const { validatePasswordByRole } = require("../helpers/passwordPolicy");
 const { setPasswordCompliance } = require("../helpers/passwordHistory");
+const { formatDateVN } = require("../helpers/dateFormat");
 const sessionEvents = require("./sessionEvents.service");
 
 const formatAdminUser = (u) => ({
@@ -18,9 +19,7 @@ const formatAdminUser = (u) => ({
   birthday: u.birthday ? u.birthday.toISOString().slice(0, 10) : null,
   is_active: u.is_active !== false,
   status: u.is_active === false ? "offline" : "online",
-  datejoin: u.created_at
-    ? u.created_at.toLocaleDateString("vi-VN")
-    : "",
+  datejoin: formatDateVN(u.created_at),
   createdAt: u.created_at ? u.created_at.toISOString() : null,
   stats: {
     classesCount:

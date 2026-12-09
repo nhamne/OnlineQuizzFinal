@@ -1,5 +1,6 @@
 const prisma = require("../config/db");
 const ApiError = require("../helpers/apiError");
+const { formatDateVN } = require("../helpers/dateFormat");
 
 const generateClassCode = () => {
   return Math.random().toString(36).substring(2, 8).toUpperCase();
@@ -164,7 +165,7 @@ const getClassDetail = async (classId, teacherId) => {
       name: fullName,
       email: u?.email || "",
       phone: u?.phone || "",
-      dateJoin: cs.joined_at ? cs.joined_at.toLocaleDateString("vi-VN") : "",
+      dateJoin: formatDateVN(cs.joined_at),
       joinedAt: cs.joined_at ? cs.joined_at.toISOString() : null,
     };
   });
@@ -191,7 +192,7 @@ const getClassDetail = async (classId, teacherId) => {
         duration: s.exams?.duration ?? 0,
         startTime: s.start_time ? s.start_time.toISOString() : "",
         endTime: s.end_time ? s.end_time.toISOString() : "",
-        date: s.start_time ? s.start_time.toLocaleDateString("vi-VN") : "",
+        date: formatDateVN(s.start_time),
         status,
         submittedCount: uniqueSubmitted,
         totalStudents: students.length,

@@ -1,5 +1,6 @@
 const prisma = require("../config/db");
 const ApiError = require("../helpers/apiError");
+const { formatDateTimeVN, formatDateVN } = require("../helpers/dateFormat");
 
 const DB_TO_LEVEL = {
   easy: "Dễ",
@@ -85,7 +86,7 @@ const getTeacherDashboard = async (teacherId) => {
       name: s.name,
       subject: s.exams?.categories?.name || classNames || "Chưa phân môn",
       className: classNames || "Chưa gán lớp",
-      time: s.start_time ? s.start_time.toLocaleString("vi-VN") : "",
+      time: formatDateTimeVN(s.start_time),
       quantity: `${submittedCount}/${totalStudents}`,
       status,
     };
@@ -226,7 +227,7 @@ const getTeacherReports = async (teacherId, filters = {}) => {
         sessionName: s.name,
         score: scoreNum,
         violations: vCount,
-        submittedAt: p.submitted_at ? p.submitted_at.toLocaleDateString("vi-VN") : "",
+        submittedAt: formatDateVN(p.submitted_at),
       });
 
       for (const ans of p.participant_answer || []) {
@@ -282,7 +283,7 @@ const getTeacherReports = async (teacherId, filters = {}) => {
       name: s.name,
       className: classNames || "Chưa gán lớp",
       subjectName: s.exams?.categories?.name || "",
-      date: s.start_time ? s.start_time.toLocaleDateString("vi-VN") : "",
+      date: formatDateVN(s.start_time),
       submittedCount: submitted.length,
       assignedCount,
       avgScore,

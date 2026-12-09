@@ -1,5 +1,6 @@
 const prisma = require("../config/db");
 const ApiError = require("../helpers/apiError");
+const { formatDateVN } = require("../helpers/dateFormat");
 
 const BLOOM_META = [
   { key: "easy", bloom: "Nhận biết", shortLabel: "Nhận biết", levelLabel: "Dễ", order: 1 },
@@ -377,7 +378,7 @@ const getKnowledgeMapData = async (studentId, options = {}) => {
           subjectName: qSubjectName,
           bloomLabel: BLOOM_BY_KEY[levelKey].bloom,
           sessionName: sess.name,
-          submittedAt: part.submitted_at ? part.submitted_at.toLocaleDateString("vi-VN") : "",
+          submittedAt: formatDateVN(part.submitted_at),
           selectedAnswer: selectedAns ? selectedAns.content : "Chưa chọn đáp án",
           correctAnswer: canShowCorrect && correctAns ? correctAns.content : null,
         });
@@ -393,7 +394,7 @@ const getKnowledgeMapData = async (studentId, options = {}) => {
       subjectName: examSubjectName,
       score: scoreNum,
       accuracy: attemptAccuracy,
-      submittedAt: part.submitted_at ? part.submitted_at.toLocaleDateString("vi-VN") : "",
+      submittedAt: formatDateVN(part.submitted_at),
     });
 
     let subjEntry = subjectAgg.get(examSubjectId);

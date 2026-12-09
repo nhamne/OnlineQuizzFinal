@@ -1,3 +1,6 @@
+if (!process.env.TZ) {
+  process.env.TZ = "Asia/Ho_Chi_Minh";
+}
 require("dotenv").config();
 const path = require("path");
 const express = require("express");
