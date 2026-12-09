@@ -5,8 +5,109 @@ const { verifyFileMagicBytes } = require("../helpers/fileSignature");
 
 const VALID_LEVELS = ["Dễ", "Trung bình", "Khó", "Rất khó"];
 const GEMINI_TIMEOUT_MS = 45000;
+const GEMINI_MODELS_CACHE_TTL_MS = 60 * 60 * 1000; // 1 giờ
 const MAX_CHUNK_CHARS = 22000;
 const MAX_CHUNKS = 4;
+
+// Cache danh sách model thực tế mà GEMINI_API_KEY hiện tại được phép gọi
+let cachedDiscoveredModels = {
+  apiKeyFingerprint: "",
+  fetchedAt: 0,
+  models: [],
+};
+
+const EXCLUDED_MODEL_SUBSTRINGS = [
+  "embedding",
+  "aqa",
+  "imagen",
+  "veo",
+  "tts",
+  "audio",
+  "image",
+  "robotics",
+  "computer-use",
+  "deep-research",
+  "live",
+  "exp-image",
+];
+
+const scoreGeminiModelName = (shortName) => {
+  const lower = String(shortName || "").toLowerCase();
+  if (!lower.startsWith("gemini-")) return -1;
+  if (EXCLUDED_MODEL_SUBSTRINGS.some((bad) => lower.includes(bad))) return -1;
+
+  let score = 100;
+  // Trích xuất phiên bản lớn nhất (VD: 3.5 -> 350, 3.0 -> 300, 2.5 -> 250)
+  const verMatch = lower.match(/^gemini-(\d+)(?:\.(\d+))?/);
+  if (verMatch) {
+    const major = Number(verMatch[1]) || 0;
+    const minor = Number(verMatch[2]) || 0;
+    score += major * 100 + minor * 10;
+  }
+
+  if (lower === "gemini-flash-latest") score += 420;
+  else if (lower === "gemini-flash-lite-latest") score += 360;
+
+  if (lower.includes("-flash")) score += 60;
+  if (lower.includes("-lite")) score -= 12;
+  if (lower.includes("-pro")) score += 20;
+  if (lower.includes("-preview") || lower.includes("-exp")) score -= 8;
+  // Bỏ ưu tiên các bản snapshot có ngày tháng cũ (VD -001, -05-20)
+  if (/-\d{3}$|-\d{2}-\d{2}$/.test(lower)) score -= 25;
+
+  return score;
+};
+
+const discoverAvailableGeminiModels = async (apiKey) => {
+  const fingerprint = apiKey.slice(0, 8) + ":" + apiKey.slice(-6);
+  const now = Date.now();
+  if (
+    cachedDiscoveredModels.apiKeyFingerprint === fingerprint &&
+    cachedDiscoveredModels.models.length > 0 &&
+    now - cachedDiscoveredModels.fetchedAt < GEMINI_MODELS_CACHE_TTL_MS
+  ) {
+    return cachedDiscoveredModels.models;
+  }
+
+  try {
+    const res = await fetch(
+      "https://generativelanguage.googleapis.com/v1beta/models?pageSize=100",
+      {
+        method: "GET",
+        headers: { "x-goog-api-key": apiKey },
+        signal: AbortSignal.timeout(10000),
+      },
+    );
+    if (!res.ok) return [];
+    const data = await res.json();
+    const rawModels = Array.isArray(data?.models) ? data.models : [];
+
+    const ranked = rawModels
+      .filter(
+        (m) =>
+          Array.isArray(m?.supportedGenerationMethods) &&
+          m.supportedGenerationMethods.includes("generateContent") &&
+          typeof m?.name === "string",
+      )
+      .map((m) => m.name.replace(/^models\//, "").trim())
+      .map((name) => ({ name, score: scoreGeminiModelName(name) }))
+      .filter((item) => item.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .map((item) => item.name);
+
+    const uniqueRanked = Array.from(new Set(ranked)).slice(0, 8);
+    if (uniqueRanked.length > 0) {
+      cachedDiscoveredModels = {
+        apiKeyFingerprint: fingerprint,
+        fetchedAt: now,
+        models: uniqueRanked,
+      };
+    }
+    return uniqueRanked;
+  } catch {
+    return [];
+  }
+};
 
 const normalizeLevel = (raw, fallback = "Dễ") => {
   if (!raw || typeof raw !== "string") return fallback;
@@ -418,11 +519,15 @@ const splitTextIntoChunks = (text, maxChunkChars = MAX_CHUNK_CHARS) => {
 };
 
 const callGeminiSingleRequest = async ({ apiKey, model, parts }) => {
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const cleanModel = String(model || "").replace(/^models\//, "").trim();
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent`;
 
   const response = await fetch(endpoint, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": apiKey,
+    },
     body: JSON.stringify({
       contents: [{ role: "user", parts }],
       generationConfig: {
@@ -462,10 +567,25 @@ const callGeminiExtractor = async ({ mimeType, base64Data, rawText, richMarkup }
     return null;
   }
 
-  const preferredModel = (process.env.GEMINI_MODEL || "gemini-2.5-flash").trim();
+  const envModel = process.env.GEMINI_MODEL
+    ? String(process.env.GEMINI_MODEL).replace(/^models\//, "").trim()
+    : "";
+  // Tự động dò danh sách model khả dụng cho API Key hiện tại (tránh lỗi 404 khi Google ngừng hỗ trợ model cũ)
+  const discoveredModels = await discoverAvailableGeminiModels(apiKey);
+  const staticFallbacks = [
+    "gemini-flash-latest",
+    "gemini-3.5-flash",
+    "gemini-3-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-2.5-flash",
+  ];
   const candidateModels = Array.from(
-    new Set([preferredModel, "gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"]),
-  );
+    new Set([
+      ...(envModel ? [envModel] : []),
+      ...discoveredModels,
+      ...staticFallbacks,
+    ]),
+  ).slice(0, 6);
 
   const prompt = buildGeminiPrompt();
 
@@ -477,8 +597,8 @@ const callGeminiExtractor = async ({ mimeType, base64Data, rawText, richMarkup }
         return { questions, model };
       } catch (err) {
         lastError = err;
-        // Chỉ thử model dự phòng khi gặp lỗi model không tồn tại (404) hoặc quá tải tạm thời (429/500/503)
-        if (![404, 429, 500, 503].includes(err?.status)) {
+        // Chỉ thử model kế tiếp khi gặp lỗi model không tồn tại/ngừng hỗ trợ (404), hết quota hoặc quá tải (429/500/503)
+        if (![400, 404, 429, 500, 503].includes(err?.status)) {
           throw err;
         }
       }
@@ -506,7 +626,7 @@ const callGeminiExtractor = async ({ mimeType, base64Data, rawText, richMarkup }
 
   const chunks = splitTextIntoChunks(sourceText);
   const allQuestions = [];
-  let usedModel = preferredModel;
+  let usedModel = candidateModels[0] || "gemini-flash-latest";
 
   for (let i = 0; i < chunks.length; i++) {
     const chunkLabel =
