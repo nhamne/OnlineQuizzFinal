@@ -17,6 +17,9 @@ import VueApexCharts from 'vue3-apexcharts'
 
 import App from './App.vue'
 import router from './router'
+import { printSelfXssConsoleWarning } from './utils/selfXssGuard'
+
+printSelfXssConsoleWarning(true)
 
 const app = createApp(App)
 
