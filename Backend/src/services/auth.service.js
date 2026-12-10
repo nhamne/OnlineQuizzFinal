@@ -13,6 +13,10 @@ const {
   validatePasswordByRole,
 } = require("../helpers/passwordPolicy");
 const {
+  normalizeAndValidateEmail,
+  validateFullName,
+} = require("../helpers/inputValidation");
+const {
   setPasswordCompliance,
   buildUserSecurityMeta,
   assertPasswordNotReused,
@@ -43,8 +47,6 @@ const generateRefreshToken = (user, rememberMe = false) => {
 };
 
 const register = async (userData) => {
-  const fullName = typeof userData?.fullName === "string" ? userData.fullName.trim() : "";
-  const email = typeof userData?.email === "string" ? userData.email.trim().toLowerCase() : "";
   const password = typeof userData?.password === "string" ? userData.password : "";
   const role = userData?.role === "teacher" ? "teacher" : "student";
 
@@ -54,7 +56,9 @@ const register = async (userData) => {
       "Vui lòng đọc và tích chọn đồng ý tuân thủ Điều khoản & Chính sách bảo mật trước khi đăng ký",
     );
   }
-  if (!fullName || !email || !password) {
+  const fullName = validateFullName(userData?.fullName);
+  const email = normalizeAndValidateEmail(userData?.email, "Email");
+  if (!password) {
     throw new ApiError(400, "Vui lòng nhập đầy đủ họ tên, email và mật khẩu");
   }
   validatePasswordByRole(password, role);
@@ -81,8 +85,8 @@ const register = async (userData) => {
 };
 
 const login = async (email, password, rememberMe = false, clientIp = null) => {
-  const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
-  if (!normalizedEmail || !password) {
+  const normalizedEmail = normalizeAndValidateEmail(email, "Email");
+  if (!password) {
     throw new ApiError(400, "Vui lòng nhập đầy đủ email và mật khẩu");
   }
 
@@ -591,11 +595,7 @@ const googleLogin = async ({ accessToken, idToken, role, rememberMe = true }) =>
 };
 
 const forgotPassword = async (emailInput) => {
-  const email =
-    typeof emailInput === "string" ? emailInput.trim().toLowerCase() : "";
-  if (!email) {
-    throw new ApiError(400, "Vui lòng nhập email của tài khoản");
-  }
+  const email = normalizeAndValidateEmail(emailInput, "Email");
 
   const user = await prisma.users.findUnique({ where: { email } });
   if (!user) {
@@ -622,13 +622,15 @@ const forgotPassword = async (emailInput) => {
 };
 
 const resetPassword = async (emailInput, otpInput, newPassword) => {
-  const email =
-    typeof emailInput === "string" ? emailInput.trim().toLowerCase() : "";
+  const email = normalizeAndValidateEmail(emailInput, "Email");
   const otp = typeof otpInput === "string" ? otpInput.trim() : "";
   const password = typeof newPassword === "string" ? newPassword : "";
 
-  if (!email || !otp || !password) {
+  if (!otp || !password) {
     throw new ApiError(400, "Vui lòng nhập đầy đủ email, mã OTP và mật khẩu mới");
+  }
+  if (!/^\d{6}$/.test(otp)) {
+    throw new ApiError(400, "Mã OTP phải gồm đúng 6 chữ số");
   }
 
   const record = passwordResetOtpStore.get(email);

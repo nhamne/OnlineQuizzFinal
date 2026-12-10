@@ -54,9 +54,9 @@
         {{ errorMessage }}
       </div>
 
-      <form @submit.prevent="handleLogin" autocomplete="off" class="mt-6">
+      <form @submit.prevent="handleLogin" novalidate autocomplete="off" class="mt-6">
         <div class="flex flex-col items-start gap-2">
-          <Input v-model="email" placeholder="name@edu.vn" class="w-full"></Input>
+          <Input v-model="email" type="email" placeholder="name@edu.vn" class="w-full"></Input>
         </div>
         <div class="flex flex-col items-start gap-2 mt-2">
           <Input
@@ -204,7 +204,7 @@
               <label class="block text-xs font-semibold uppercase tracking-wider text-gray-700 mb-1">
                 Email đăng ký <span class="text-red-500">*</span>
               </label>
-              <Input v-model="forgotEmail" placeholder="name@edu.vn" class="w-full" />
+              <Input v-model="forgotEmail" type="email" placeholder="name@edu.vn" class="w-full" />
             </div>
             <TurnstileWidget
               v-if="isForgotModalOpen"
@@ -314,6 +314,7 @@ import TermsPolicyModal from '@/components/custom/TermsPolicyModal.vue'
 import ToastMessage from '@/components/custom/ToastMessage.vue'
 import TurnstileWidget from '@/components/custom/TurnstileWidget.vue'
 import { validatePasswordByRole } from '@/utils/passwordPolicy'
+import { validateEmailFormat } from '@/utils/inputValidation'
 import { loadGoogleGsiScript } from '@/utils/googleGsi'
 import { isTurnstileEnabled } from '@/utils/turnstile'
 import { useLockoutCountdown } from '@/utils/lockoutCountdown'
@@ -383,6 +384,15 @@ if (currentRole) {
 const handleLogin = async () => {
   if (lockout.isLocked.value) return
   errorMessage.value = ''
+  const emailError = validateEmailFormat(email.value)
+  if (emailError) {
+    errorMessage.value = emailError
+    return
+  }
+  if (!password.value) {
+    errorMessage.value = 'Vui lòng nhập mật khẩu.'
+    return
+  }
   if (isTurnstileEnabled && !loginCaptchaToken.value) {
     errorMessage.value = 'Vui lòng hoàn tất xác minh bảo mật (CAPTCHA) trước khi đăng nhập.'
     return
@@ -572,8 +582,9 @@ const handleForgotSubmit = async () => {
   if (isForgotLoading.value) return
 
   if (forgotStep.value === 1) {
-    if (!forgotEmail.value.trim()) {
-      forgotError.value = 'Vui lòng nhập email tài khoản!'
+    const forgotEmailError = validateEmailFormat(forgotEmail.value)
+    if (forgotEmailError) {
+      forgotError.value = forgotEmailError
       return
     }
     if (isTurnstileEnabled && !forgotCaptchaToken.value) {

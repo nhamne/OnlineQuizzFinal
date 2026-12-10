@@ -4,6 +4,11 @@ const prisma = require("../config/db");
 const bcrypt = require("bcrypt");
 const ApiError = require("../helpers/apiError");
 const { validatePasswordByRole } = require("../helpers/passwordPolicy");
+const {
+  normalizeAndValidateEmail,
+  normalizeAndValidateVNPhone,
+  validateNamePart,
+} = require("../helpers/inputValidation");
 const { detectImageMime } = require("../helpers/fileSignature");
 const {
   setPasswordCompliance,
@@ -67,26 +72,30 @@ const updateProfile = async (userId, payload) => {
   const existing = await prisma.users.findUnique({ where: { id } });
   if (!existing) throw new ApiError(404, "Không tìm thấy người dùng");
 
-  const lastName =
-    typeof payload?.last_name === "string" ? payload.last_name.trim() : existing.last_name || "";
-  const firstName =
-    typeof payload?.first_name === "string" ? payload.first_name.trim() : existing.first_name || "";
-  const email =
-    typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : existing.email;
-  const phoneRaw =
-    typeof payload?.phone === "string" ? payload.phone.trim() : existing.phone || "";
-  const phone = phoneRaw || null;
+  const lastName = validateNamePart(
+    payload?.last_name !== undefined ? payload.last_name : existing.last_name || "",
+    "Họ và tên đệm",
+    false,
+  );
+  const firstName = validateNamePart(
+    payload?.first_name !== undefined ? payload.first_name : existing.first_name || "",
+    "Tên",
+    !lastName,
+  );
+  const email = normalizeAndValidateEmail(
+    payload?.email !== undefined ? payload.email : existing.email,
+    "Email",
+  );
+  const phone = normalizeAndValidateVNPhone(
+    payload?.phone !== undefined ? payload.phone : existing.phone || "",
+  );
   const gender =
     typeof payload?.gender === "string" && payload.gender.trim()
       ? payload.gender.trim().slice(0, 10)
       : existing.gender || null;
 
-  if (!email) throw new ApiError(400, "Email không được để trống");
   if (!firstName && !lastName) {
     throw new ApiError(400, "Vui lòng nhập họ và tên");
-  }
-  if (phone && !/^\d{9,10}$/.test(phone)) {
-    throw new ApiError(400, "Số điện thoại phải gồm 9-10 chữ số");
   }
 
   let birthday = existing.birthday;

@@ -181,11 +181,11 @@
           </div>
           <div>
             <span class="text-sm font-medium text-gray-700">Số điện thoại</span>
-            <Input v-model="phoneNumber" placeholder="Nhập 10 chữ số" />
+            <Input v-model="phoneNumber" type="tel" placeholder="VD: 0912345678" />
           </div>
           <div>
             <span class="text-sm font-medium text-gray-700">Email <span class="text-red-500">*</span></span>
-            <Input v-model="email" variant="required" placeholder="email@example.com" />
+            <Input v-model="email" type="email" variant="required" placeholder="email@example.com" />
           </div>
         </div>
         <div class="mt-6 pt-5 border-t border-gray-100 flex justify-end">
@@ -412,6 +412,11 @@ import PasswordStrengthMeter from '@/components/custom/PasswordStrengthMeter.vue
 import TermsPolicyModal from '@/components/custom/TermsPolicyModal.vue'
 import ToastMessage from '@/components/custom/ToastMessage.vue'
 import { validatePasswordByRole } from '@/utils/passwordPolicy'
+import {
+  validateEmailFormat,
+  validateNamePartFormat,
+  validateVNPhoneFormat,
+} from '@/utils/inputValidation'
 import ImageCropModal from '@/components/custom/ImageCropModal.vue'
 import { useAuthStore } from '@/stores/authStore'
 import {
@@ -693,12 +698,24 @@ const handleRemoveMedia = async (type: 'avatar' | 'cover') => {
 
 const handleSubmit = async () => {
   if (activeTab.value === 'personal') {
-    if (!firstName.value.trim() || !email.value.trim()) {
-      showToast('warning', 'Thiếu thông tin', 'Vui lòng nhập đầy đủ Tên và Email!')
+    const lastNameError = validateNamePartFormat(lastName.value, 'Họ và tên đệm', false)
+    if (lastNameError) {
+      showToast('warning', 'Họ và tên đệm không hợp lệ', lastNameError)
       return
     }
-    if (phoneNumber.value.trim() && !/^\d{9,10}$/.test(phoneNumber.value.trim())) {
-      showToast('warning', 'Số điện thoại không hợp lệ', 'Số điện thoại phải gồm 9-10 chữ số!')
+    const firstNameError = validateNamePartFormat(firstName.value, 'Tên', true)
+    if (firstNameError) {
+      showToast('warning', 'Tên không hợp lệ', firstNameError)
+      return
+    }
+    const emailError = validateEmailFormat(email.value)
+    if (emailError) {
+      showToast('warning', 'Email không hợp lệ', emailError)
+      return
+    }
+    const phoneError = validateVNPhoneFormat(phoneNumber.value)
+    if (phoneError) {
+      showToast('warning', 'Số điện thoại không hợp lệ', phoneError)
       return
     }
     isSaving.value = true

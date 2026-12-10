@@ -53,8 +53,8 @@ const parseGeoBlockMode = () => {
   if (raw === "off" || raw === "admin_only" || raw === "all") {
     return raw;
   }
-  // Mặc định khóa cứng cổng API quản trị (/api/admin/*) với IP ngoài danh sách quốc gia cho phép
-  return "admin_only";
+  // Mặc định chặn cứng IP nước ngoài / VPN cho toàn bộ API (Admin, Giáo viên, Học sinh; trừ /api/health)
+  return "all";
 };
 
 const parseAllowedCountries = () => {

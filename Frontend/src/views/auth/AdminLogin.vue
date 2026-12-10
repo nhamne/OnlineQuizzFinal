@@ -26,6 +26,7 @@
     <form
       v-if="!pending2FA"
       @submit.prevent="handleAdminLogin"
+      novalidate
       class="relative z-10 w-full max-w-[430px] xl:max-w-[460px] bg-white/95 backdrop-blur-md rounded-2xl p-6 sm:p-8 flex flex-col justify-center shadow-[0_20px_50px_rgba(15,23,42,0.10)] border border-white/80"
     >
       <div class="inline-flex items-center gap-2 self-start px-3 py-1 rounded-full bg-primary/10 text-primary text-xs font-semibold mb-3">
@@ -50,7 +51,7 @@
       <div class="flex flex-col gap-4">
         <div class="flex flex-col gap-1.5">
           <label class="text-sm font-semibold text-slate-700">Email</label>
-          <Input placeholder="Nhập email quản trị" v-model="email" class="w-full" />
+          <Input type="email" placeholder="Nhập email quản trị" v-model="email" class="w-full" />
         </div>
 
         <div class="flex flex-col gap-1.5">
@@ -148,6 +149,7 @@ import Icon from '@/components/custom/Icon.vue'
 import ToastMessage from '@/components/custom/ToastMessage.vue'
 import TurnstileWidget from '@/components/custom/TurnstileWidget.vue'
 import { isTurnstileEnabled } from '@/utils/turnstile'
+import { validateEmailFormat } from '@/utils/inputValidation'
 import { useLockoutCountdown } from '@/utils/lockoutCountdown'
 import { loginApi, logoutApi, verifyAdmin2FALoginApi } from '@/api/auth.api'
 import { useAuthStore } from '@/stores/authStore'
@@ -191,7 +193,12 @@ const cancel2FA = () => {
 
 const handleAdminLogin = async () => {
   if (lockout.isLocked.value) return
-  if (!email.value.trim() || !password.value) {
+  const emailError = validateEmailFormat(email.value)
+  if (emailError) {
+    showToast('warning', 'Email không hợp lệ', emailError)
+    return
+  }
+  if (!password.value) {
     showToast('warning', 'Thiếu thông tin', 'Vui lòng nhập đầy đủ email và mật khẩu!')
     return
   }

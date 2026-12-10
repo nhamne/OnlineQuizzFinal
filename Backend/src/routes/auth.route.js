@@ -10,8 +10,8 @@ const {
   sseStreamLimiter,
 } = require("../middlewares/security.middleware");
 
-router.post("/register", registerLimiter, verifyTurnstile, authController.register);
-router.post("/login", authBruteForceLimiter, verifyTurnstile, authController.login);
+router.post("/register", registerLimiter, verifyTurnstile, authController.register);  // chống spam -> chặn bot -> kiểm tra đồng ý dkhoan bảo mật
+router.post("/login", authBruteForceLimiter, verifyTurnstile, authController.login); 
 router.post("/login/2fa", authBruteForceLimiter, authController.verifyLogin2FA);
 router.post("/google", authController.googleLogin);
 router.post("/refresh", authController.refresh);

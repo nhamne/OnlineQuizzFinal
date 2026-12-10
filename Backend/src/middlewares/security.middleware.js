@@ -195,8 +195,8 @@ const wafGuard = (req, res, next) => {
 /**
  * Middleware kiểm soát vùng địa lý (Geo-blocking) dựa trên header CF-IPCountry do Cloudflare gắn.
  * - Khi chạy local (không có header cf-ipcountry) hoặc GEO_BLOCK_MODE="off" -> cho qua bình thường.
- * - GEO_BLOCK_MODE="admin_only" (mặc định): chặn cứng mọi IP ngoài quốc gia cho phép truy cập /api/admin/*.
- * - GEO_BLOCK_MODE="all": chặn toàn bộ /api/* từ IP ngoài quốc gia cho phép (trừ /api/health đứng trước).
+ * - GEO_BLOCK_MODE="all" (mặc định): chặn cứng toàn bộ /api/* (Admin, Giáo viên, Học sinh) từ IP nước ngoài / VPN / Tor (trừ /api/health đứng trước).
+ * - GEO_BLOCK_MODE="admin_only": chỉ chặn riêng /api/admin/*.
  * Mọi lượt chặn đều ghi vào bảng audit_logs để hiển thị trực tiếp trên trang Giám sát của Admin.
  */
 const geoGuard = (req, res, next) => {
@@ -233,7 +233,8 @@ const geoGuard = (req, res, next) => {
     return res.status(403).json({
       success: false,
       code: "GEO_IP_BLOCKED",
-      message: "Truy cập từ khu vực địa lý hiện tại không được phép theo chính sách bảo mật hệ thống.",
+      message:
+        "Truy cập từ IP nước ngoài / VPN không được phép theo chính sách bảo mật hệ thống. Vui lòng tắt VPN và truy cập từ Việt Nam.",
     });
   }
 

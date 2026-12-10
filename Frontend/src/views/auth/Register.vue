@@ -44,7 +44,7 @@
       <div v-if="errorMessage" class="mt-4 p-3 text-sm text-red-600 bg-red-100 rounded-lg">
         {{ errorMessage }}
       </div>
-      <form @submit.prevent="handleRegister" autocomplete="off" class="mt-5 sm:mt-6">
+      <form @submit.prevent="handleRegister" novalidate autocomplete="off" class="mt-5 sm:mt-6">
         <div class="flex flex-col items-start gap-1.5">
           <label for="fullName" class="font-semibold text-xs text-[#62738B] uppercase"
             >Họ và tên</label
@@ -53,7 +53,7 @@
         </div>
         <div class="flex flex-col items-start gap-1.5 mt-3">
           <label for="email" class="font-semibold text-xs text-[#62738B] uppercase">Email</label>
-          <Input v-model="email" placeholder="name@edu.vn" class="w-full"></Input>
+          <Input v-model="email" type="email" placeholder="name@edu.vn" class="w-full"></Input>
         </div>
         <div class="flex flex-col items-start gap-1.5 mt-3">
           <label for="password" class="font-semibold text-xs text-[#62738B] uppercase"
@@ -219,6 +219,7 @@ import TermsPolicyModal from '@/components/custom/TermsPolicyModal.vue'
 import ToastMessage from '@/components/custom/ToastMessage.vue'
 import TurnstileWidget from '@/components/custom/TurnstileWidget.vue'
 import { validatePasswordByRole } from '@/utils/passwordPolicy'
+import { validateEmailFormat, validateFullNameFormat } from '@/utils/inputValidation'
 import { loadGoogleGsiScript } from '@/utils/googleGsi'
 import { isTurnstileEnabled } from '@/utils/turnstile'
 import { type Ref, inject, onMounted, ref, watch } from 'vue'
@@ -267,6 +268,16 @@ const handleAgreeTerms = () => {
 }
 
 const handleRegister = async () => {
+  const nameError = validateFullNameFormat(fullName.value)
+  if (nameError) {
+    errorMessage.value = nameError
+    return
+  }
+  const emailError = validateEmailFormat(email.value)
+  if (emailError) {
+    errorMessage.value = emailError
+    return
+  }
   if (!acceptedPolicy.value) {
     errorMessage.value =
       'Vui lòng đọc và tích chọn đồng ý tuân thủ Điều khoản & Chính sách bảo mật trước khi đăng ký.'
