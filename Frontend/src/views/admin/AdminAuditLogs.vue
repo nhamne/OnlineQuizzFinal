@@ -3,7 +3,9 @@
     <!-- Header -->
     <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
       <div>
-        <h1 class="text-2xl sm:text-3xl font-bold text-primary-bg">Giám sát &amp; Nhật ký bảo mật</h1>
+        <h1 class="text-2xl sm:text-3xl font-bold text-primary-bg">
+          Giám sát &amp; Nhật ký bảo mật
+        </h1>
         <p class="text-xs sm:text-sm text-gray-500 mt-0.5">
           Theo dõi hoạt động đăng nhập, thao tác quản trị, cảnh báo WAF và giới hạn tần suất.
         </p>
@@ -13,7 +15,9 @@
 
     <!-- KPI Cards -->
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
-      <div class="bg-white p-4 sm:p-5 rounded-2xl border border-gray-200 shadow-xs flex flex-col gap-1">
+      <div
+        class="bg-white p-4 sm:p-5 rounded-2xl border border-gray-200 shadow-xs flex flex-col gap-1"
+      >
         <div class="flex items-center justify-between">
           <span class="text-xs font-semibold uppercase text-gray-500">Tổng nhật ký</span>
           <Icon name="history" size="18" class="text-primary" />
@@ -24,7 +28,9 @@
         <span class="text-xs text-gray-400">Toàn hệ thống</span>
       </div>
 
-      <div class="bg-white p-4 sm:p-5 rounded-2xl border border-gray-200 shadow-xs flex flex-col gap-1">
+      <div
+        class="bg-white p-4 sm:p-5 rounded-2xl border border-gray-200 shadow-xs flex flex-col gap-1"
+      >
         <div class="flex items-center justify-between">
           <span class="text-xs font-semibold uppercase text-gray-500">Đăng nhập sai (24h)</span>
           <Icon name="warning" size="18" class="text-amber-500" />
@@ -35,7 +41,9 @@
         <span class="text-xs text-gray-400">Mật khẩu / 2FA sai</span>
       </div>
 
-      <div class="bg-white p-4 sm:p-5 rounded-2xl border border-gray-200 shadow-xs flex flex-col gap-1">
+      <div
+        class="bg-white p-4 sm:p-5 rounded-2xl border border-gray-200 shadow-xs flex flex-col gap-1"
+      >
         <div class="flex items-center justify-between">
           <span class="text-xs font-semibold uppercase text-gray-500">WAF / Rate-limit (24h)</span>
           <Icon name="check-shield" size="18" class="text-red-500" />
@@ -46,7 +54,9 @@
         <span class="text-xs text-gray-400">Yêu cầu đã chặn</span>
       </div>
 
-      <div class="bg-white p-4 sm:p-5 rounded-2xl border border-gray-200 shadow-xs flex flex-col gap-1">
+      <div
+        class="bg-white p-4 sm:p-5 rounded-2xl border border-gray-200 shadow-xs flex flex-col gap-1"
+      >
         <div class="flex items-center justify-between">
           <span class="text-xs font-semibold uppercase text-gray-500">IP hoạt động (24h)</span>
           <Icon name="community" size="18" class="text-sky-600" />
@@ -65,7 +75,7 @@
     >
       <div class="flex items-center gap-2.5 text-red-800 text-xs sm:text-sm font-semibold">
         <Icon name="warning" size="18" class="text-red-600 shrink-0" />
-        <span>Phát hiện IP bất thường (≥ 3 lần sai/bị chặn trong 24h):</span>
+        <span>Phát hiện IP bất thường</span>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <button
@@ -81,7 +91,9 @@
     </div>
 
     <!-- Filter Toolbar -->
-    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center bg-white p-4 rounded-2xl border border-gray-200 shadow-xs">
+    <div
+      class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center bg-white p-4 rounded-2xl border border-gray-200 shadow-xs"
+    >
       <Search
         v-model="searchKeyword"
         placeholder="Tìm email, IP, nội dung..."
@@ -142,10 +154,14 @@
                   {{ log.actorName }}
                 </div>
                 <div class="text-[11px] text-gray-500 flex items-center gap-1.5 mt-0.5">
-                  <span class="uppercase font-semibold px-1.5 py-0.2 rounded bg-gray-100 text-gray-600">
+                  <span
+                    class="uppercase font-semibold px-1.5 py-0.2 rounded bg-gray-100 text-gray-600"
+                  >
                     {{ log.actorRole }}
                   </span>
-                  <span v-if="log.actorEmail" class="truncate max-w-[140px]">{{ log.actorEmail }}</span>
+                  <span v-if="log.actorEmail" class="truncate max-w-[140px]">{{
+                    log.actorEmail
+                  }}</span>
                 </div>
               </td>
               <td class="font-medium text-gray-800 text-xs sm:text-sm whitespace-nowrap">
