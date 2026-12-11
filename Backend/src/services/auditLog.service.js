@@ -23,6 +23,9 @@ const ACTION_LABELS = {
   file_security_blocked: "Chặn tệp tải lên giả mạo / nguy hiểm (Deep Inspection)",
   malware_file_blocked: "Chặn mã độc trong tệp tải lên (Malware Scan)",
   exam_file_cloud_stored: "Lưu tệp đề thi sạch lên Cloud Storage",
+  system_announcement_created: "Phát thông báo / cảnh báo bảo mật hệ thống",
+  system_announcement_updated: "Cập nhật thông báo hệ thống",
+  system_announcement_deleted: "Xóa thông báo hệ thống",
 };
 
 const extractRequestContext = (req) => {

@@ -26,6 +26,8 @@ export interface UserProfileDto {
   two_factor_enabled?: boolean
   password_changed_at?: string | null
   daysSincePasswordChange?: number
+  daysUntilPasswordExpiry?: number
+  passwordMaxAgeDays?: number
   passwordExpiredWarning?: boolean
   require2FASetup?: boolean
   weakPasswordWarning?: boolean
@@ -134,5 +136,43 @@ export const disableMy2FAApi = async (
     body: JSON.stringify({ currentPassword, code }),
   })
   const result = await parseUserResponse(response, 'Tắt 2FA thất bại')
+  return result.data
+}
+
+export interface SystemAutoAlertDto {
+  id: string
+  source: 'system'
+  severity: 'info' | 'warning' | 'critical'
+  severityLabel: string
+  title: string
+  content: string
+  actionUrl?: string
+  actionLabel?: string
+  createdAt?: string | null
+}
+
+export interface UserAnnouncementItemDto {
+  id: number
+  title: string
+  content: string
+  severity: 'info' | 'warning' | 'critical'
+  severityLabel: string
+  targetRole: 'all' | 'teacher' | 'student'
+  targetRoleLabel: string
+  expiresAt: string | null
+  createdAt: string | null
+  authorName: string
+}
+
+export interface UserNoticesResponseDto {
+  systemAlerts: SystemAutoAlertDto[]
+  adminAnnouncements: UserAnnouncementItemDto[]
+  securityMeta?: Partial<UserProfileDto>
+  totalCount: number
+}
+
+export const getMyNoticesApi = async (): Promise<UserNoticesResponseDto> => {
+  const response = await fetchWithAuth(`${API_USER_BASE}/me/notices`, { method: 'GET' })
+  const result = await parseUserResponse(response, 'Không thể tải thông báo hệ thống')
   return result.data
 }

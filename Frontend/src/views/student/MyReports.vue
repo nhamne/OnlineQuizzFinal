@@ -13,16 +13,13 @@
     <!-- Header -->
     <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
       <div>
-        <h1 class="text-2xl sm:text-3xl font-bold text-primary-bg">Báo cáo &amp; Phản hồi</h1>
+        <h1 class="text-2xl sm:text-3xl font-bold text-primary-bg">Báo cáo câu hỏi &amp; Phản hồi</h1>
         <p class="text-xs sm:text-sm text-gray-500 mt-0.5">
-          Theo dõi tiến độ xử lý và phản hồi từ Giáo viên hoặc Quản trị viên cho các báo cáo bạn đã gửi.
+          Theo dõi tiến độ xử lý các báo cáo câu hỏi/đáp án bạn đã gửi cho Giáo viên phụ trách. Các cảnh báo bảo mật và bảo trì sẽ được Quản trị viên gửi trực tiếp trên thanh thông báo hệ thống.
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <Button variant="secondary" icon="reload" @click="fetchMyReports">Tải lại</Button>
-        <Button variant="primary" icon="flag" @click="isAdminReportOpen = true">
-          Báo lỗi hệ thống cho Admin
-        </Button>
       </div>
     </div>
 
@@ -109,7 +106,7 @@
         {{ reports.length === 0 ? 'Bạn chưa gửi báo cáo nào.' : 'Không tìm thấy báo cáo nào phù hợp bộ lọc.' }}
       </p>
       <p class="text-xs text-gray-400 max-w-md">
-        Bạn có thể báo cáo câu hỏi/đáp án ngay trong màn Chi tiết bài thi hoặc nhấn nút "Báo lỗi hệ thống cho Admin" ở góc trên.
+        Bạn có thể báo cáo câu hỏi hoặc đáp án nghi ngờ sai ngay trong màn Chi tiết bài thi để Giáo viên phụ trách kiểm tra và chấm lại điểm.
       </p>
     </div>
 
@@ -252,16 +249,6 @@
         </div>
       </div>
     </div>
-
-    <!-- Modal gửi báo cáo sự cố hệ thống cho Admin -->
-    <ReportModal
-      v-model="isAdminReportOpen"
-      :adminOnly="true"
-      defaultTab="admin"
-      sourceType="system"
-      contextTitle="Báo cáo sự cố / góp ý hệ thống"
-      @submitted="handleReportSubmitted"
-    />
   </div>
 </template>
 
@@ -271,7 +258,6 @@ import Button from '@/components/custom/Button.vue'
 import Icon from '@/components/custom/Icon.vue'
 import Search from '@/components/custom/Search.vue'
 import ToastMessage from '@/components/custom/ToastMessage.vue'
-import ReportModal from '@/components/custom/ReportModal.vue'
 import { getMyReportsApi, type ReportItemDto } from '@/api/report.api'
 
 const reports = ref<ReportItemDto[]>([])
@@ -279,7 +265,6 @@ const isLoading = ref(true)
 const targetFilter = ref<'all' | 'teacher' | 'admin'>('all')
 const statusFilter = ref<'all' | 'pending' | 'resolved' | 'rejected'>('all')
 const searchKeyword = ref('')
-const isAdminReportOpen = ref(false)
 
 const toastState = ref({
   isOpen: false,
@@ -305,11 +290,6 @@ const fetchMyReports = async () => {
   } finally {
     isLoading.value = false
   }
-}
-
-const handleReportSubmitted = async (msg: string) => {
-  showToast('success', 'Đã gửi báo cáo', msg)
-  await fetchMyReports()
 }
 
 const pendingCount = computed(() => reports.value.filter((r) => r.status === 'pending').length)

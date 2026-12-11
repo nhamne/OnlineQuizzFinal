@@ -182,3 +182,78 @@ export const disableAdmin2FAApi = async (
   const result = await parseAdminResponse(response, 'Tắt 2FA thất bại')
   return result.data
 }
+
+export type AnnouncementSeverity = 'info' | 'warning' | 'critical'
+export type AnnouncementTargetRole = 'all' | 'teacher' | 'student'
+
+export interface SystemAnnouncementDto {
+  id: number
+  title: string
+  content: string
+  severity: AnnouncementSeverity
+  severityLabel: string
+  targetRole: AnnouncementTargetRole
+  targetRoleLabel: string
+  isActive: boolean
+  isExpired: boolean
+  expiresAt: string | null
+  createdAt: string | null
+  updatedAt: string | null
+  authorName: string
+}
+
+export interface AdminAnnouncementsResponseDto {
+  summary: {
+    total: number
+    active: number
+    critical: number
+  }
+  items: SystemAnnouncementDto[]
+}
+
+export const getAdminAnnouncementsApi = async (): Promise<AdminAnnouncementsResponseDto> => {
+  const response = await fetchWithAuth(`${API_ADMIN_BASE}/announcements`, { method: 'GET' })
+  const result = await parseAdminResponse(response, 'Không thể tải danh sách thông báo hệ thống')
+  return result.data
+}
+
+export const createAdminAnnouncementApi = async (payload: {
+  title: string
+  content: string
+  severity: AnnouncementSeverity
+  targetRole: AnnouncementTargetRole
+  expiresAt?: string | null
+}): Promise<SystemAnnouncementDto> => {
+  const response = await fetchWithAuth(`${API_ADMIN_BASE}/announcements`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  const result = await parseAdminResponse(response, 'Không thể phát thông báo hệ thống')
+  return result.data
+}
+
+export const updateAdminAnnouncementApi = async (
+  id: number,
+  payload: Partial<{
+    title: string
+    content: string
+    severity: AnnouncementSeverity
+    targetRole: AnnouncementTargetRole
+    isActive: boolean
+    expiresAt: string | null
+  }>,
+): Promise<SystemAnnouncementDto> => {
+  const response = await fetchWithAuth(`${API_ADMIN_BASE}/announcements/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+  const result = await parseAdminResponse(response, 'Không thể cập nhật thông báo hệ thống')
+  return result.data
+}
+
+export const deleteAdminAnnouncementApi = async (id: number): Promise<void> => {
+  const response = await fetchWithAuth(`${API_ADMIN_BASE}/announcements/${id}`, {
+    method: 'DELETE',
+  })
+  await parseAdminResponse(response, 'Không thể xóa thông báo hệ thống')
+}

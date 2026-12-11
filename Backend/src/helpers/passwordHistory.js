@@ -3,7 +3,8 @@ const prisma = require("../config/db");
 const ApiError = require("./apiError");
 const { REQUIRE_ADMIN_2FA } = require("../config/security");
 
-const ADMIN_PASSWORD_MAX_AGE_DAYS = 90;
+const PASSWORD_MAX_AGE_DAYS = 90;
+const ADMIN_PASSWORD_MAX_AGE_DAYS = PASSWORD_MAX_AGE_DAYS;
 const PASSWORD_HISTORY_LIMIT = 5;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -38,8 +39,9 @@ const buildUserSecurityMeta = (user, complianceOverride = null) => {
 
   const isAdmin = user?.role === "admin";
   const twoFactorEnabled = Boolean(user?.two_factor_enabled);
-  const passwordExpiredWarning =
-    isAdmin && daysSincePasswordChange >= ADMIN_PASSWORD_MAX_AGE_DAYS;
+  // Chính sách 90 ngày áp dụng đồng nhất cho tất cả vai trò: Admin, Giáo viên và Học sinh
+  const passwordExpiredWarning = daysSincePasswordChange >= PASSWORD_MAX_AGE_DAYS;
+  const daysUntilPasswordExpiry = Math.max(0, PASSWORD_MAX_AGE_DAYS - daysSincePasswordChange);
   const require2FASetup = isAdmin && REQUIRE_ADMIN_2FA && !twoFactorEnabled;
 
   const compliance = complianceOverride || getPasswordCompliance(user?.id);
@@ -48,6 +50,8 @@ const buildUserSecurityMeta = (user, complianceOverride = null) => {
     two_factor_enabled: twoFactorEnabled,
     password_changed_at: validChangedAt.toISOString(),
     daysSincePasswordChange,
+    daysUntilPasswordExpiry,
+    passwordMaxAgeDays: PASSWORD_MAX_AGE_DAYS,
     passwordExpiredWarning,
     require2FASetup,
     ...(compliance
@@ -114,6 +118,7 @@ const recordPasswordHistoryTx = async (tx, userId, previousPasswordHash) => {
 };
 
 module.exports = {
+  PASSWORD_MAX_AGE_DAYS,
   ADMIN_PASSWORD_MAX_AGE_DAYS,
   PASSWORD_HISTORY_LIMIT,
   setPasswordCompliance,

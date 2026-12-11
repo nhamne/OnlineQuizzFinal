@@ -13,7 +13,7 @@
 | **Độ dài tối thiểu** | **≥ 12 ký tự** | **≥ 12 ký tự** | **≥ 12 ký tự** |
 | **Độ phức tạp bắt buộc** | **Chữ hoa + Chữ thường + Chữ số + Ký tự đặc biệt** | **Chữ hoa + Chữ thường + Chữ số + Ký tự đặc biệt** | **Chữ hoa + Chữ thường + Chữ số + Ký tự đặc biệt** |
 | **Chống tái sử dụng mật khẩu** | Không trùng mật khẩu hiện tại và **5 mật khẩu gần nhất** (`password_histories`) | Không trùng mật khẩu hiện tại và **5 mật khẩu gần nhất** (`password_histories`) | **Bắt buộc** không trùng mật khẩu hiện tại và **5 mật khẩu gần nhất** (`password_histories`); nghiêm cấm dùng lại mật khẩu từ dịch vụ bên ngoài |
-| **Chu kỳ đổi mật khẩu** | Khuyến nghị 180 ngày | Khuyến nghị 180 ngày | **Định kỳ tối đa 90 ngày/lần** (hệ thống theo dõi `password_changed_at` và hiển thị cảnh báo quá hạn trên trang quản trị) |
+| **Chu kỳ đổi mật khẩu** | **Định kỳ tối đa 90 ngày/lần** (hệ thống theo dõi `password_changed_at` và tự động hiển thị cảnh báo quá hạn trên thanh thông báo & trang Bảo mật) | **Định kỳ tối đa 90 ngày/lần** (tự động hiển thị cảnh báo quá hạn trên thanh thông báo & trang Bảo mật) | **Định kỳ tối đa 90 ngày/lần** (tự động hiển thị cảnh báo quá hạn trên Dashboard & trang Bảo mật) |
 | **Xác thực đa nhân tố (MFA/2FA)** | Không bắt buộc | Tùy chọn bật TOTP (Google Authenticator), áp dụng cho cả đăng nhập thường và Google OAuth | **Bắt buộc kích hoạt TOTP 2FA** (cảnh báo nổi bật khi chưa bật; có thể khóa cứng truy cập bằng `REQUIRE_ADMIN_2FA=true` trên Production) |
 | **Cổng đăng nhập** | `/auth/login` | `/auth/login` | Cổng riêng `/auth/system-admin/login` |
 | **Thu hồi phiên sau đổi mật khẩu** | Tự động xóa `refresh_token` | Tự động xóa `refresh_token` | Tự động xóa `refresh_token` |
@@ -36,7 +36,7 @@ Hệ thống áp dụng kiểm soát truy cập theo vai trò (`verifyToken` + `
 | **Đề thi & Parse file AI/DOCX/PDF/OCR (`exams`)** | **Cấm truy cập** | CRUD đề thi & parse file thuộc quyền sở hữu của mình | Chỉ xem thống kê tổng quan |
 | **Ca thi & Giám sát toàn vẹn (`exam_sessions`, `exam_integrity_logs`)** | Xem ca thi của lớp mình; làm bài, lưu đáp án, nộp bài (chặn nếu bị đình chỉ) | Tạo/sửa/xóa ca thi của mình; theo dõi timeline, đình chỉ, cho thi lại | Chỉ xem thống kê tổng quan |
 | **Kết quả & Đáp án đúng (`is_correct`)** | Xem điểm bài mình; **chỉ thấy `is_correct` khi ca thi bật `show_answers`** | Xem điểm & đáp án các ca thi của mình | Chỉ xem thống kê tổng hợp |
-| **Báo cáo lỗi (`reports`)** | Gửi báo cáo câu hỏi thuộc ca thi mình tham gia (ẩn `is_correct` nếu tắt đáp án) / báo lỗi hệ thống | Xem/xử lý báo cáo gửi tới mình & tự động chấm lại điểm | Xem & xử lý toàn bộ báo cáo hệ thống (có ghi `audit_logs`) |
+| **Báo cáo lỗi & Thông báo hệ thống** | Gửi báo cáo câu hỏi/đáp án trong ca thi tới Giáo viên (ẩn `is_correct` nếu tắt đáp án); nhận **Thông báo bảo mật / bảo trì trực tiếp từ Admin & Hệ thống** | Xem/xử lý báo cáo câu hỏi từ HS; báo vi phạm học liệu trên Kho chia sẻ; nhận **Thông báo bảo mật / bảo trì trực tiếp từ Admin & Hệ thống** | Kiểm duyệt báo cáo học liệu Kho chia sẻ; **chủ động phát Thông báo hệ thống / Cảnh báo bảo mật** xuống GV & HS (`/admin/announcements`) |
 | **Quản trị người dùng (xem, khóa/mở, reset mật khẩu)** | **Cấm truy cập** | **Cấm truy cập** | Toàn quyền (trừ tự khóa tài khoản của chính mình) |
 | **Nhật ký bảo mật & Giám sát (`audit_logs`)** | **Cấm truy cập** | **Cấm truy cập** | Toàn quyền xem, lọc và theo dõi cảnh báo IP bất thường |
 

@@ -23,14 +23,6 @@
         <Button v-if="activeReportTab === 'stats'" variant="primary" icon="download" @click="exportCsv">
           Xuất báo cáo CSV
         </Button>
-        <Button
-          v-else
-          variant="primary"
-          icon="flag"
-          @click="isAdminReportOpen = true"
-        >
-          Báo lỗi hệ thống cho Admin
-        </Button>
       </div>
     </div>
 
@@ -812,16 +804,6 @@
         </div>
       </div>
     </template>
-
-    <!-- Modal gửi báo cáo sự cố hệ thống cho Admin -->
-    <ReportModal
-      v-model="isAdminReportOpen"
-      :adminOnly="true"
-      defaultTab="admin"
-      sourceType="system"
-      contextTitle="Báo cáo sự cố / góp ý hệ thống"
-      @submitted="handleAdminReportSubmitted"
-    />
   </div>
 </template>
 
@@ -834,7 +816,6 @@ import Search from '@/components/custom/Search.vue'
 import DropdownFilter from '@/components/custom/DropdownFilter.vue'
 import Popup from '@/components/custom/Popup.vue'
 import ToastMessage from '@/components/custom/ToastMessage.vue'
-import ReportModal from '@/components/custom/ReportModal.vue'
 import {
   getTeacherReportsApi,
   type TeacherReportSessionDto,
@@ -856,7 +837,6 @@ const isLoadingSent = ref(false)
 const sentTargetFilter = ref<'all' | 'teacher' | 'admin'>('all')
 const sentStatusFilter = ref<'all' | 'pending' | 'resolved' | 'rejected'>('all')
 const sentSearchKeyword = ref('')
-const isAdminReportOpen = ref(false)
 const reviewStatusFilter = ref<'all' | 'pending' | 'resolved' | 'rejected'>('all')
 const reviewSearchKeyword = ref('')
 const activeReviewReport = ref<ReportItemDto | null>(null)
@@ -950,12 +930,6 @@ const fetchSentReports = async () => {
   } finally {
     isLoadingSent.value = false
   }
-}
-
-const handleAdminReportSubmitted = async (msg: string) => {
-  showToast('success', 'Đã gửi báo cáo', msg)
-  activeReportTab.value = 'sent'
-  await fetchSentReports()
 }
 
 const refreshCurrentTab = () => {

@@ -2,6 +2,7 @@
 const adminService = require("../services/admin.service");
 const authService = require("../services/auth.service");
 const auditLogService = require("../services/auditLog.service");
+const announcementService = require("../services/announcement.service");
 const ApiError = require("../helpers/apiError");
 
 const handleControllerError = (res, error) => {
@@ -178,6 +179,82 @@ const disable2FA = async (req, res) => {
   }
 };
 
+const getAnnouncements = async (req, res) => {
+  try {
+    const data = await announcementService.getAdminAnnouncements();
+    res.status(200).json({ success: true, data });
+  } catch (error) {
+    handleControllerError(res, error);
+  }
+};
+
+const createAnnouncement = async (req, res) => {
+  try {
+    const data = await announcementService.createAnnouncement(req.user.userID, req.body);
+    auditLogService.writeAuditLog({
+      userId: req.user.userID,
+      actorRole: "admin",
+      action: "system_announcement_created",
+      resource: `announcement:${data.id}`,
+      status: "success",
+      req,
+      detail: `Phát thông báo [${data.severityLabel}] tới ${data.targetRoleLabel}: "${data.title}"`,
+      metadata: {
+        announcementId: data.id,
+        severity: data.severity,
+        targetRole: data.targetRole,
+      },
+    });
+    res.status(201).json({
+      success: true,
+      message: "Đã phát thông báo hệ thống / cảnh báo bảo mật thành công!",
+      data,
+    });
+  } catch (error) {
+    handleControllerError(res, error);
+  }
+};
+
+const updateAnnouncement = async (req, res) => {
+  try {
+    const data = await announcementService.updateAnnouncement(req.params.id, req.body);
+    auditLogService.writeAuditLog({
+      userId: req.user.userID,
+      actorRole: "admin",
+      action: "system_announcement_updated",
+      resource: `announcement:${data.id}`,
+      status: "success",
+      req,
+      detail: `Cập nhật thông báo #${data.id} (${data.isActive ? "Đang hiển thị" : "Đã ẩn"}): "${data.title}"`,
+    });
+    res.status(200).json({
+      success: true,
+      message: "Cập nhật thông báo hệ thống thành công!",
+      data,
+    });
+  } catch (error) {
+    handleControllerError(res, error);
+  }
+};
+
+const deleteAnnouncement = async (req, res) => {
+  try {
+    const data = await announcementService.deleteAnnouncement(req.params.id);
+    auditLogService.writeAuditLog({
+      userId: req.user.userID,
+      actorRole: "admin",
+      action: "system_announcement_deleted",
+      resource: `announcement:${data.id}`,
+      status: "warning",
+      req,
+      detail: `Xóa thông báo hệ thống #${data.id}`,
+    });
+    res.status(200).json({ success: true, message: data.message, data });
+  } catch (error) {
+    handleControllerError(res, error);
+  }
+};
+
 module.exports = {
   getDashboard,
   getUsers,
@@ -185,6 +262,10 @@ module.exports = {
   toggleUserStatus,
   resetUserPassword,
   getAuditLogs,
+  getAnnouncements,
+  createAnnouncement,
+  updateAnnouncement,
+  deleteAnnouncement,
   get2FAStatus,
   setup2FA,
   enable2FA,

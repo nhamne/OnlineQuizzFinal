@@ -180,8 +180,14 @@ const menu: MenuItem[] = [
     route: '/admin/users',
   },
   {
+    key: 'announcements',
+    title: 'Thông báo hệ thống',
+    icon: 'broadcast',
+    route: '/admin/announcements',
+  },
+  {
     key: 'reports',
-    title: 'Báo cáo hệ thống',
+    title: 'Báo cáo học liệu',
     icon: 'flag',
     route: '/admin/reports',
   },

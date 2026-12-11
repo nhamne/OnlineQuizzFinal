@@ -7,6 +7,7 @@ const { verifyToken } = require("../middlewares/auth.middleware");
 router.use(verifyToken);
 
 router.get("/me", userController.getProfile);
+router.get("/me/notices", userController.getMyNotices);
 router.put("/me", userController.updateProfile);
 router.put("/me/media", userController.updateMedia);
 router.put("/me/password", userController.changePassword);

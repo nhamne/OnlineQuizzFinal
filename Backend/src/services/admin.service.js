@@ -3,7 +3,10 @@ const bcrypt = require("bcrypt");
 const crypto = require("crypto");
 const ApiError = require("../helpers/apiError");
 const { validatePasswordByRole } = require("../helpers/passwordPolicy");
-const { setPasswordCompliance } = require("../helpers/passwordHistory");
+const {
+  setPasswordCompliance,
+  recordPasswordHistoryTx,
+} = require("../helpers/passwordHistory");
 const { formatDateVN } = require("../helpers/dateFormat");
 const sessionEvents = require("./sessionEvents.service");
 
@@ -277,13 +280,16 @@ const resetUserPassword = async (userId, newPassword) => {
   }
 
   const hashedPassword = await bcrypt.hash(finalPassword, 10);
-  await prisma.users.update({
-    where: { id },
-    data: {
-      password: hashedPassword,
-      password_changed_at: new Date(),
-      refresh_token: null,
-    },
+  await prisma.$transaction(async (tx) => {
+    await recordPasswordHistoryTx(tx, id, user.password);
+    await tx.users.update({
+      where: { id },
+      data: {
+        password: hashedPassword,
+        password_changed_at: new Date(),
+        refresh_token: null,
+      },
+    });
   });
 
   setPasswordCompliance(id, false, []);

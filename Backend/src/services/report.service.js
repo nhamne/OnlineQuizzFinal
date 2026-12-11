@@ -123,12 +123,27 @@ const createReport = async (reporterId, payload, reporterRoleInput = null) => {
   const sourceType = ["exam_session", "shared_bank", "system"].includes(payload?.sourceType)
     ? payload.sourceType
     : targetRole === "admin"
-      ? "system"
+      ? "shared_bank"
       : "exam_session";
   const reason = typeof payload?.reason === "string" ? payload.reason.trim() : "";
   const content = typeof payload?.content === "string" ? payload.content.trim() : "";
   const sessionId = payload?.sessionId ? Number(payload.sessionId) : null;
   const questionId = payload?.questionId ? Number(payload.questionId) : null;
+
+  // Không cho Học sinh / Giáo viên gửi báo cáo lỗi hệ thống / bảo mật lên Admin:
+  // Cảnh báo sự cố & bảo mật do Hệ thống / Quản trị viên chủ động phát xuống người dùng.
+  if (sourceType === "system") {
+    throw new ApiError(
+      400,
+      "Chức năng báo lỗi hệ thống/bảo mật từ phía người dùng đã được tắt. Mọi cảnh báo bảo mật & bảo trì sẽ được Quản trị viên và Hệ thống thông báo trực tiếp tới tài khoản của bạn.",
+    );
+  }
+  if (reporterRole === "student" && targetRole === "admin") {
+    throw new ApiError(
+      403,
+      "Học sinh chỉ gửi báo cáo về câu hỏi/đáp án trong ca thi trực tiếp tới Giáo viên phụ trách.",
+    );
+  }
 
   if (!reason) {
     throw new ApiError(400, "Vui lòng chọn lý do báo cáo");

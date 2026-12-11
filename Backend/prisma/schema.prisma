@@ -182,6 +182,7 @@ model users {
   questions                questions[]
   reports_sent             reports[]           @relation("reports_reporter")
   reports_received_teacher reports[]           @relation("reports_target_teacher")
+  system_announcements     system_announcements[]
 }
 
 model password_histories {
@@ -246,4 +247,20 @@ model audit_logs {
   @@index([created_at])
   @@index([action, status])
   @@index([user_id])
+}
+
+model system_announcements {
+  id          Int       @id @default(autoincrement())
+  title       String    @db.VarChar(200)
+  content     String
+  severity    String    @default("warning") @db.VarChar(20)
+  target_role String    @default("all") @db.VarChar(20)
+  is_active   Boolean   @default(true)
+  expires_at  DateTime? @db.Timestamp(6)
+  created_by  Int?
+  created_at  DateTime  @default(now()) @db.Timestamp(6)
+  updated_at  DateTime  @default(now()) @db.Timestamp(6)
+  author      users?    @relation(fields: [created_by], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([is_active, target_role, created_at])
 }

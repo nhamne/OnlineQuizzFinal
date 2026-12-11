@@ -15,19 +15,22 @@
           </button>
           <span class="text-lg sm:text-xl font-semibold truncate">{{ $route.meta.title }}</span>
         </div>
-        <router-link
-          to="/teacher/profile"
-          class="border border-gray-200 bg-gray-100 w-9 h-9 sm:w-11 sm:h-11 rounded-full flex items-center justify-center cursor-pointer shrink-0 overflow-hidden"
-        >
-          <img
-            v-if="headerAvatarUrl"
-            :src="headerAvatarUrl"
-            alt="Avatar"
-            referrerpolicy="no-referrer"
-            class="w-full h-full object-cover"
-          />
-          <Icon v-else name="user" size="24" />
-        </router-link>
+        <div class="flex items-center gap-2.5 sm:gap-3 shrink-0">
+          <SystemNoticesBar mode="bell" />
+          <router-link
+            to="/teacher/profile"
+            class="border border-gray-200 bg-gray-100 w-9 h-9 sm:w-11 sm:h-11 rounded-full flex items-center justify-center cursor-pointer shrink-0 overflow-hidden"
+          >
+            <img
+              v-if="headerAvatarUrl"
+              :src="headerAvatarUrl"
+              alt="Avatar"
+              referrerpolicy="no-referrer"
+              class="w-full h-full object-cover"
+            />
+            <Icon v-else name="user" size="24" />
+          </router-link>
+        </div>
       </div>
 
       <!-- Mobile Drawer Backdrop -->
@@ -98,6 +101,10 @@
               : 'w-full px-4 sm:px-6 md:w-[92%] lg:w-[88%] xl:w-[80%] mx-auto'
           "
         >
+          <SystemNoticesBar
+            mode="banner"
+            :class="$route.fullPath === '/teacher/question-bank' ? 'px-4 pt-4 sm:px-6' : ''"
+          />
           <router-view :key="$route.fullPath"></router-view>
         </div>
       </div>
@@ -109,6 +116,7 @@
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Sidebar, { type MenuItem } from '@/components/custom/Sidebar.vue'
+import SystemNoticesBar from '@/components/custom/SystemNoticesBar.vue'
 import Icon from '@/components/custom/Icon.vue'
 import { logoutApi } from '@/api/auth.api'
 import { resolveMediaUrl } from '@/api/user.api'

@@ -22,6 +22,23 @@
       </div>
 
       <div
+        v-if="authStore.user?.passwordExpiredWarning"
+        class="mt-5 p-4 rounded-2xl bg-amber-50 border border-amber-300 flex items-start gap-3"
+      >
+        <div class="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0 mt-0.5">
+          <Icon name="alert" size="20" />
+        </div>
+        <div class="min-w-0">
+          <div class="text-sm font-bold text-amber-900">
+            Mật khẩu của bạn đã quá 90 ngày chưa thay đổi
+          </div>
+          <p class="text-xs sm:text-sm text-amber-800 mt-1 leading-relaxed">
+            Theo chính sách bảo mật áp dụng cho cả Admin, Giáo viên và Học sinh, mật khẩu cần được thay đổi định kỳ mỗi 90 ngày và không được trùng với 5 mật khẩu gần nhất.
+          </p>
+        </div>
+      </div>
+
+      <div
         v-if="hasWeakPassword"
         class="mt-5 p-4 rounded-2xl bg-red-50 border border-red-200 flex items-start gap-3"
       >

@@ -24,8 +24,8 @@
           </button>
         </div>
 
-        <!-- 2 Tabs: Báo cáo cho Giáo viên vs Báo cáo cho Hệ thống / Admin -->
-        <div v-if="!adminOnly" class="px-6 pt-4">
+        <!-- Chỉ cho phép chọn báo cáo Admin khi báo nội dung vi phạm trên Kho chia sẻ (sourceType = shared_bank) -->
+        <div v-if="!adminOnly && allowAdminModerationTab" class="px-6 pt-4">
           <div class="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-gray-100">
             <button
               type="button"
@@ -50,8 +50,8 @@
               "
               class="py-2.5 px-3 rounded-xl text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer"
             >
-              <Icon name="shield-quarter" size="17" />
-              <span>Báo cáo Hệ thống / Admin</span>
+              <Icon name="flag" size="17" />
+              <span>Báo vi phạm học liệu (Admin)</span>
             </button>
           </div>
         </div>
@@ -70,7 +70,7 @@
               Gửi trực tiếp cho <strong>Giáo viên phụ trách</strong> để review lại câu hỏi/đáp án. Nếu đáp án bị sai, giáo viên có thể sửa và hệ thống sẽ tự động chấm lại điểm.
             </template>
             <template v-else>
-              Gửi cho <strong>Quản trị viên hệ thống (Admin)</strong> khi gặp sự cố kỹ thuật, lỗi hiển thị, lỗi chấm điểm tự động hoặc nội dung vi phạm quy định.
+              Gửi yêu cầu kiểm duyệt tới <strong>Quản trị viên (Admin)</strong> nếu câu hỏi chia sẻ trên kho chung có nội dung vi phạm quy định hoặc sao chép trái phép.
             </template>
           </div>
 
@@ -124,7 +124,7 @@
               :placeholder="
                 activeTab === 'teacher'
                   ? 'Ví dụ: Câu này đáp án đúng phải là B thay vì A vì theo định nghĩa...'
-                  : 'Mô tả sự cố bạn gặp phải (lỗi giao diện, lỗi lưu bài, vi phạm nội dung...)'
+                  : 'Mô tả nội dung học liệu vi phạm trên kho chia sẻ...'
               "
               class="w-full p-3 text-xs sm:text-sm border border-gray-300 rounded-xl outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 resize-y"
             ></textarea>
@@ -194,12 +194,13 @@ const teacherReasons = [
 ]
 
 const adminReasons = [
-  'Lỗi kỹ thuật / lỗi giao diện',
-  'Lỗi lưu bài / chấm điểm hệ thống',
-  'Nội dung vi phạm quy định',
-  'Góp ý cải thiện hệ thống',
+  'Nội dung câu hỏi vi phạm quy định',
+  'Câu hỏi chia sẻ sai kiến thức nghiêm trọng',
+  'Nội dung trùng lặp / spam trên kho chung',
   'Khác',
 ]
+
+const allowAdminModerationTab = computed(() => props.sourceType === 'shared_bank')
 
 const activeTab = ref<ReportTargetRole>('teacher')
 const selectedReason = ref(teacherReasons[0]!)
@@ -221,7 +222,12 @@ watch(
   () => props.modelValue,
   (open) => {
     if (open) {
-      const initialTab: ReportTargetRole = props.adminOnly ? 'admin' : props.defaultTab
+      const initialTab: ReportTargetRole =
+        props.adminOnly && allowAdminModerationTab.value
+          ? 'admin'
+          : allowAdminModerationTab.value
+            ? props.defaultTab
+            : 'teacher'
       activeTab.value = initialTab
       selectedReason.value =
         (initialTab === 'teacher' ? teacherReasons[0] : adminReasons[0])!

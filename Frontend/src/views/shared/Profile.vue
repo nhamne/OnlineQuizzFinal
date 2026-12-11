@@ -219,6 +219,24 @@
             </button>
           </div>
 
+          <!-- Cảnh báo đổi mật khẩu định kỳ 90 ngày (áp dụng cho cả Admin, Giáo viên & Học sinh) -->
+          <div
+            v-if="hasExpiredAdminPassword"
+            class="mt-4 p-4 rounded-2xl bg-amber-50 border border-amber-300 flex items-start gap-3"
+          >
+            <div class="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0 mt-0.5">
+              <Icon name="alert" size="20" />
+            </div>
+            <div class="min-w-0">
+              <div class="text-sm font-bold text-amber-900">
+                Mật khẩu của bạn đã quá 90 ngày chưa thay đổi
+              </div>
+              <p class="text-xs sm:text-sm text-amber-800 mt-1 leading-relaxed">
+                Lần đổi mật khẩu gần nhất cách đây <strong>{{ authStore.user?.daysSincePasswordChange ?? 90 }} ngày</strong>. Theo chính sách bảo mật áp dụng cho tất cả tài khoản (Admin, Giáo viên, Học sinh), vui lòng đổi mật khẩu mạnh mới (không trùng 5 mật khẩu gần nhất).
+              </p>
+            </div>
+          </div>
+
           <!-- Gợi ý đổi mật khẩu cho các tài khoản cũ chưa đạt quy chuẩn mật khẩu mạnh -->
           <div
             v-if="hasWeakPassword"
@@ -242,7 +260,7 @@
           </div>
 
           <p class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2 mt-3">
-            Chính sách bảo mật: mật khẩu mới tối thiểu 12 ký tự, bắt buộc gồm chữ in hoa, chữ thường, chữ số và ký tự đặc biệt.
+            Chính sách bảo mật: mật khẩu mới tối thiểu 12 ký tự (chữ in hoa, chữ thường, chữ số và ký tự đặc biệt), không trùng 5 mật khẩu gần nhất và yêu cầu thay đổi định kỳ mỗi 90 ngày cho tất cả tài khoản.
           </p>
           <div class="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-5">
             <div class="sm:col-span-2">

@@ -35,6 +35,7 @@ import DashboardAdmin from '@/views/admin/DashboardAdmin.vue'
 import UsersManage from '@/views/admin/UsersManage.vue'
 import AdminReports from '@/views/admin/AdminReports.vue'
 import AdminAuditLogs from '@/views/admin/AdminAuditLogs.vue'
+import AdminAnnouncements from '@/views/admin/AdminAnnouncements.vue'
 import StudentKnowledgeMap from '@/views/student/KnowledgeMap.vue'
 import StudentMyReports from '@/views/student/MyReports.vue'
 import TeacherStudentKnowledgeMap from '@/views/teacher/StudentKnowledgeMap.vue'
@@ -267,9 +268,15 @@ const router = createRouter({
           component: UsersManage,
         },
         {
+          path: 'announcements',
+          name: 'admin-announcements',
+          meta: { title: 'Thông báo hệ thống' },
+          component: AdminAnnouncements,
+        },
+        {
           path: 'reports',
           name: 'admin-reports',
-          meta: { title: 'Báo cáo hệ thống' },
+          meta: { title: 'Báo cáo học liệu' },
           component: AdminReports,
         },
         {

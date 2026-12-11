@@ -230,6 +230,7 @@ const actionOptions = [
   { key: 'file_security_blocked', name: 'Chặn tệp giả mạo / Polyglot' },
   { key: 'malware_file_blocked', name: 'Chặn mã độc tải lên' },
   { key: 'exam_file_cloud_stored', name: 'Lưu tệp đề lên Cloud' },
+  { key: 'system_announcement_created', name: 'Phát thông báo hệ thống' },
 ]
 
 const statusOptions = [

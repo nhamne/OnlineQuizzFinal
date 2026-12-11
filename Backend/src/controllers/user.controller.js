@@ -1,5 +1,6 @@
 const userService = require("../services/user.service");
 const authService = require("../services/auth.service");
+const announcementService = require("../services/announcement.service");
 const { writeAuditLog } = require("../services/auditLog.service");
 const ApiError = require("../helpers/apiError");
 
@@ -144,11 +145,21 @@ const disableMy2FA = async (req, res) => {
   }
 };
 
+const getMyNotices = async (req, res) => {
+  try {
+    const data = await announcementService.getActiveNoticesForUser(req.user.userID);
+    res.status(200).json({ success: true, data });
+  } catch (error) {
+    handleControllerError(res, error);
+  }
+};
+
 module.exports = {
   getProfile,
   updateProfile,
   changePassword,
   updateMedia,
+  getMyNotices,
   getMy2FAStatus,
   setupMy2FA,
   enableMy2FA,
