@@ -1,10 +1,15 @@
 name: Encrypted PostgreSQL Backup (3-2-1 Multi-Cloud)
 
 on:
-  schedule:
-    # Chạy tự động hằng ngày lúc 05:07 sáng giờ Việt Nam (22:07 UTC) — dùng phút lẻ (:07) tránh nghẽn đầu giờ của GitHub Actions
-    - cron: "7 22 * * *"
+  # Được kích hoạt đúng giờ 02:00 sáng giờ Việt Nam (19:00 UTC) hằng ngày bởi Cloudflare Workers Cron Trigger
+  # (tránh trễ hàng đợi best-effort của GitHub Actions schedule) hoặc bấm chạy thủ công.
   workflow_dispatch:
+    inputs:
+      trigger_source:
+        description: "Nguồn kích hoạt sao lưu"
+        required: false
+        default: "manual"
+        type: string
 
 permissions:
   contents: read
@@ -15,6 +20,11 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      - name: Log backup trigger info
+        run: |
+          echo "Trigger source: ${{ inputs.trigger_source || 'manual' }}"
+          echo "Vietnam time: $(TZ=Asia/Ho_Chi_Minh date '+%Y-%m-%d %H:%M:%S %Z')"
+
       - name: Checkout backup script
         uses: actions/checkout@v4
         with:
