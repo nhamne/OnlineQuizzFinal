@@ -10,6 +10,16 @@ const {
   validateNamePart,
 } = require("../helpers/inputValidation");
 const { detectImageMime } = require("../helpers/fileSignature");
+const { inspectAndSanitizeImageBuffer } = require("../helpers/deepFileValidator");
+const { scanUploadedBuffer } = require("./malwareScan.service");
+const {
+  buildUserMediaObjectKey,
+  uploadBufferToCloud,
+  deleteObjectFromCloud,
+  extractCloudKeyFromPublicUrl,
+  getStorageConfig,
+} = require("./cloudStorage.service");
+const { writeAuditLog } = require("./auditLog.service");
 const {
   setPasswordCompliance,
   buildUserSecurityMeta,
@@ -175,7 +185,7 @@ const changePassword = async (userId, currentPassword, newPassword) => {
   return { message: "Đổi mật khẩu thành công!", email: user.email, role: user.role };
 };
 
-const updateUserMedia = async (userId, type, imageData) => {
+const updateUserMedia = async (userId, type, imageData, req = null) => {
   const id = Number(userId);
   if (type !== "avatar" && type !== "cover") {
     throw new ApiError(400, "Loại ảnh không hợp lệ (chỉ hỗ trợ avatar hoặc cover)");
@@ -194,6 +204,10 @@ const updateUserMedia = async (userId, type, imageData) => {
       data: { [columnName]: null },
     });
     safeDeleteLocalUpload(oldUrl);
+    const oldCloudKey = extractCloudKeyFromPublicUrl(oldUrl);
+    if (oldCloudKey) {
+      await deleteObjectFromCloud(oldCloudKey);
+    }
     return formatProfile(updated);
   }
 
@@ -212,37 +226,90 @@ const updateUserMedia = async (userId, type, imageData) => {
     throw new ApiError(400, "Chỉ hỗ trợ định dạng ảnh JPG, PNG, WebP hoặc GIF");
   }
 
-  const buffer = Buffer.from(match[2], "base64");
-  if (buffer.length === 0) {
+  const rawBuffer = Buffer.from(match[2], "base64");
+  if (rawBuffer.length === 0) {
     throw new ApiError(400, "File ảnh trống hoặc không hợp lệ");
+  }
+  if (rawBuffer.length > 5 * 1024 * 1024) {
+    throw new ApiError(400, "Dung lượng tệp ảnh gốc vượt quá giới hạn 5MB.");
   }
 
   const normalizedClaimedMime = mime === "image/jpg" ? "image/jpeg" : mime;
-  const detectedMime = detectImageMime(buffer);
-  if (!detectedMime || detectedMime !== normalizedClaimedMime) {
-    throw new ApiError(
-      400,
-      "Nội dung file không phải ảnh hợp lệ (JPG, PNG, WebP hoặc GIF). Vui lòng chọn lại ảnh.",
-    );
+  let cleanBuffer;
+  let cleanMime;
+
+  try {
+    // 1. Quét mã độc sơ bộ trước khi giải mã ảnh
+    await scanUploadedBuffer(rawBuffer, { ext, fileName: `${type}.${ext}` });
+
+    // 2. Kiểm tra sâu cấu trúc EOF chống Polyglot + CDR tái mã hóa thành WebP sạch bằng sharp (xóa sạch EXIF/payload ẩn)
+    const cdr = await inspectAndSanitizeImageBuffer(rawBuffer, normalizedClaimedMime, {
+      maxWidth: type === "cover" ? 1600 : 512,
+      maxHeight: type === "cover" ? 600 : 512,
+      outputFormat: "webp",
+      quality: 84,
+    });
+    cleanBuffer = cdr.buffer;
+    cleanMime = cdr.mimeType;
+  } catch (err) {
+    if (err instanceof ApiError && (err.statusCode === 400 || err.statusCode === 403)) {
+      writeAuditLog({
+        userId: id,
+        actorEmail: existing.email,
+        actorRole: existing.role,
+        action: err.code === "MALWARE_DETECTED" ? "malware_file_blocked" : "file_security_blocked",
+        resource: `user:${type}`,
+        status: "blocked",
+        req,
+        detail: `Chặn ảnh ${type} không an toàn: ${err.message}`,
+        metadata: { rule: err?.meta?.rule || err?.meta?.securityRule || err.code || "MEDIA_BLOCKED" },
+      });
+    }
+    throw err;
   }
 
-  if (buffer.length > MAX_MEDIA_BYTES) {
+  if (cleanBuffer.length > MAX_MEDIA_BYTES) {
     throw new ApiError(
       400,
       "Dung lượng ảnh sau xử lý vượt quá giới hạn 500KB. Vui lòng chọn ảnh nhẹ hơn hoặc cắt nhỏ hơn.",
     );
   }
 
-  // Lưu trực tiếp dạng Base64 Data URL chuẩn hóa vào CSDL để không mất ảnh khi PaaS (Render Free) khởi động lại
-  const safeDataUrl = `data:${detectedMime};base64,${buffer.toString("base64")}`;
+  // 3. Ưu tiên lưu file ảnh sạch lên Cloud Object Storage (Cloudflare R2 / S3) tách biệt hoàn toàn khỏi DB và App Server
+  let storedUrl;
+  const storageCfg = getStorageConfig();
+  if (storageCfg.configured && storageCfg.publicUrl) {
+    const outExt = cleanMime === "image/webp" ? "webp" : ext;
+    const objectKey = buildUserMediaObjectKey(id, type, outExt);
+    const uploaded = await uploadBufferToCloud({
+      key: objectKey,
+      buffer: cleanBuffer,
+      contentType: cleanMime,
+      isInlineMedia: true,
+      metadata: {
+        zone: "clean",
+        mediaType: type,
+        userId: id,
+      },
+    });
+    storedUrl = uploaded.publicUrl;
+  } else {
+    // Fallback an toàn khi chạy local chưa gắn biến CLOUD_STORAGE_* (dữ liệu vẫn đã qua CDR tái mã hóa sạch bằng sharp)
+    storedUrl = `data:${cleanMime};base64,${cleanBuffer.toString("base64")}`;
+  }
 
   const updated = await prisma.users.update({
     where: { id },
-    data: { [columnName]: safeDataUrl },
+    data: { [columnName]: storedUrl },
   });
 
-  // Dọn file cục bộ cũ (nếu tài khoản trước đây lưu ở /uploads/users/)
+  // Dọn file cũ (cục bộ hoặc object cũ trên Cloudflare R2)
   safeDeleteLocalUpload(oldUrl);
+  const oldCloudKey = extractCloudKeyFromPublicUrl(oldUrl);
+  if (oldCloudKey) {
+    await deleteObjectFromCloud(oldCloudKey);
+  }
+
   return formatProfile(updated);
 };
 

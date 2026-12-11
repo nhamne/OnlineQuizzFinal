@@ -5,9 +5,11 @@ const ApiError = require("../helpers/apiError");
 
 const handleControllerError = (res, error) => {
   if (error instanceof ApiError) {
-    return res
-      .status(error.statusCode)
-      .json({ success: false, message: error.message });
+    return res.status(error.statusCode).json({
+      success: false,
+      ...(error.code ? { code: error.code } : {}),
+      message: error.message,
+    });
   }
   console.error("Lỗi hệ thống:", error);
   return res.status(500).json({ success: false, message: "Lỗi hệ thống" });
@@ -62,7 +64,7 @@ const changePassword = async (req, res) => {
 const updateMedia = async (req, res) => {
   try {
     const { type, imageData } = req.body || {};
-    const data = await userService.updateUserMedia(req.user.userID, type, imageData);
+    const data = await userService.updateUserMedia(req.user.userID, type, imageData, req);
     const label = type === "cover" ? "ảnh bìa" : "ảnh đại diện";
     res.status(200).json({
       success: true,

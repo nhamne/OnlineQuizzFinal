@@ -227,6 +227,9 @@ const actionOptions = [
   { key: 'captcha_failed', name: 'Chặn Bot (CAPTCHA)' },
   { key: 'geo_ip_blocked', name: 'Chặn IP nước ngoài' },
   { key: 'waf_blocked', name: 'WAF chặn SQLi / XSS' },
+  { key: 'file_security_blocked', name: 'Chặn tệp giả mạo / Polyglot' },
+  { key: 'malware_file_blocked', name: 'Chặn mã độc tải lên' },
+  { key: 'exam_file_cloud_stored', name: 'Lưu tệp đề lên Cloud' },
 ]
 
 const statusOptions = [

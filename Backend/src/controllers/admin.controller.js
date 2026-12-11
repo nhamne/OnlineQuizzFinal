@@ -1,3 +1,4 @@
+// nhận http request và trả về json response
 const adminService = require("../services/admin.service");
 const authService = require("../services/auth.service");
 const auditLogService = require("../services/auditLog.service");

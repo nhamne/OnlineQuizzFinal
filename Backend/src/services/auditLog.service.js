@@ -20,6 +20,9 @@ const ACTION_LABELS = {
   captcha_failed: "Chặn nghi vấn Bot (CAPTCHA thất bại)",
   geo_ip_blocked: "Chặn truy cập từ IP nước ngoài (Geo-blocking)",
   waf_blocked: "WAF chặn yêu cầu độc hại (SQLi / XSS)",
+  file_security_blocked: "Chặn tệp tải lên giả mạo / nguy hiểm (Deep Inspection)",
+  malware_file_blocked: "Chặn mã độc trong tệp tải lên (Malware Scan)",
+  exam_file_cloud_stored: "Lưu tệp đề thi sạch lên Cloud Storage",
 };
 
 const extractRequestContext = (req) => {

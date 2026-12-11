@@ -4,9 +4,11 @@ const ApiError = require("../helpers/apiError");
 
 const handleControllerError = (res, error) => {
   if (error instanceof ApiError) {
-    return res
-      .status(error.statusCode)
-      .json({ success: false, message: error.message });
+    return res.status(error.statusCode).json({
+      success: false,
+      ...(error.code ? { code: error.code } : {}),
+      message: error.message,
+    });
   }
   console.error("Lỗi hệ thống:", error);
   return res.status(500).json({ success: false, message: "Lỗi hệ thống" });
@@ -140,6 +142,8 @@ const parseExamFile = async (req, res) => {
         base64Data: req.body?.base64Data,
       },
       req.user.userID,
+      undefined,
+      req,
     );
     res.status(outcome.completed ? 200 : 202).json({
       success: true,
