@@ -165,52 +165,65 @@
       </div>
 
       <!-- Right Sidebar (Desktop) -->
-      <div class="hidden lg:flex flex-col gap-4 sticky top-24">
-        <div class="bg-white rounded-2xl border border-gray-200 shadow-xs p-5 flex flex-col gap-4">
-          <div class="font-bold text-base text-gray-900">Danh sách câu hỏi</div>
-          <div class="grid grid-cols-3 gap-2 text-center text-xs">
-            <div class="p-2 rounded-xl bg-emerald-50 text-emerald-700 font-semibold">
-              <div>{{ countAnswered }}</div>
-              <div class="text-[11px] font-normal">Đã làm</div>
+      <div class="hidden lg:flex flex-col sticky top-24 self-start max-h-[calc(100vh-7.5rem)]">
+        <div
+          class="bg-white rounded-2xl border border-gray-200 shadow-xs p-5 flex flex-col gap-4 max-h-[calc(100vh-7.5rem)] overflow-hidden"
+        >
+          <div class="shrink-0 flex flex-col gap-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="font-bold text-base text-gray-900">Danh sách câu hỏi</div>
+              <span class="text-xs font-semibold text-gray-500">
+                {{ countAnswered }}/{{ questionList.length }}
+              </span>
             </div>
-            <div class="p-2 rounded-xl bg-amber-50 text-amber-700 font-semibold">
-              <div>{{ countFlagged }}</div>
-              <div class="text-[11px] font-normal">Đánh dấu</div>
-            </div>
-            <div class="p-2 rounded-xl bg-gray-100 text-gray-600 font-semibold">
-              <div>{{ countUnanswered }}</div>
-              <div class="text-[11px] font-normal">Chưa làm</div>
+            <div class="grid grid-cols-3 gap-2 text-center text-xs">
+              <div class="p-2 rounded-xl bg-emerald-50 text-emerald-700 font-semibold">
+                <div>{{ countAnswered }}</div>
+                <div class="text-[11px] font-normal">Đã làm</div>
+              </div>
+              <div class="p-2 rounded-xl bg-amber-50 text-amber-700 font-semibold">
+                <div>{{ countFlagged }}</div>
+                <div class="text-[11px] font-normal">Đánh dấu</div>
+              </div>
+              <div class="p-2 rounded-xl bg-gray-100 text-gray-600 font-semibold">
+                <div>{{ countUnanswered }}</div>
+                <div class="text-[11px] font-normal">Chưa làm</div>
+              </div>
             </div>
           </div>
 
-          <div class="grid grid-cols-5 gap-2">
-            <button
-              v-for="(q, idx) in questionList"
-              :key="q.id"
-              type="button"
-              @click="scrollToQuestion(q.id)"
-              :class="
-                q.isFlag
-                  ? 'bg-amber-400 text-white border-amber-500'
-                  : userAnswer[q.id]
-                    ? 'bg-primary text-white border-primary'
-                    : 'bg-white text-gray-700 border-gray-200 hover:border-primary'
-              "
-              class="aspect-square rounded-xl border text-xs font-bold flex items-center justify-center cursor-pointer transition-all"
+          <div class="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-1">
+            <div class="grid grid-cols-5 gap-2">
+              <button
+                v-for="(q, idx) in questionList"
+                :key="q.id"
+                type="button"
+                @click="scrollToQuestion(q.id)"
+                :class="
+                  q.isFlag
+                    ? 'bg-amber-400 text-white border-amber-500'
+                    : userAnswer[q.id]
+                      ? 'bg-primary text-white border-primary'
+                      : 'bg-white text-gray-700 border-gray-200 hover:border-primary'
+                "
+                class="aspect-square rounded-xl border text-xs font-bold flex items-center justify-center cursor-pointer transition-all"
+              >
+                {{ idx + 1 }}
+              </button>
+            </div>
+          </div>
+
+          <div class="shrink-0 pt-3 border-t border-gray-100">
+            <Button
+              variant="primary"
+              icon="send"
+              :disabled="isSubmitting"
+              customClass="w-full h-11 font-bold"
+              @click="isOpenSubmitConfirm = true"
             >
-              {{ idx + 1 }}
-            </button>
+              {{ isSubmitting ? 'Đang nộp bài...' : 'Nộp bài thi' }}
+            </Button>
           </div>
-
-          <Button
-            variant="primary"
-            icon="send"
-            :disabled="isSubmitting"
-            customClass="w-full h-11 font-bold"
-            @click="isOpenSubmitConfirm = true"
-          >
-            {{ isSubmitting ? 'Đang nộp bài...' : 'Nộp bài thi' }}
-          </Button>
         </div>
       </div>
     </div>
