@@ -187,7 +187,7 @@
                 :list="variantModeOptions"
                 icon="settings"
                 class="w-full"
-                button-class="mt-0 bg-white"
+                button-class="p-2 rounded-lg h-[42px]"
                 menu-class="!w-full !min-w-full"
               />
             </div>
@@ -201,7 +201,7 @@
                 :list="maxOverlapOptions"
                 icon="filter"
                 class="w-full"
-                button-class="mt-0 bg-white"
+                button-class="p-2 rounded-lg h-[42px]"
                 menu-class="!w-full !min-w-full"
               />
             </div>

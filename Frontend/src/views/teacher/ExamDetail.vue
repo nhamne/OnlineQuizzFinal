@@ -305,7 +305,7 @@
                 :list="variantFilterOptions"
                 icon="copy"
                 class="w-44 sm:w-48 shrink-0"
-                button-class="mt-0"
+                button-class="p-2 rounded-lg h-10"
                 menu-class="!min-w-[195px] max-h-64 overflow-y-auto"
               />
               <button
