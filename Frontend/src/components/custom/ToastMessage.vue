@@ -1,30 +1,34 @@
 <template>
-  <transition name="slide-down">
-    <div
-      v-if="modelValue"
-      class="absolute right-5 top-2.5 w-fit min-w-[280px] sm:min-w-[320px] max-w-[calc(100vw-2.5rem)] sm:max-w-[440px] px-5 py-3 rounded-lg border flex items-start gap-3.5 shadow-md"
-      :class="theme.wrapper"
-    >
-      <Icon :name="theme.icon" :color="theme.iconColor" class="shrink-0 mt-0.5"></Icon>
+  <Teleport to="body">
+    <transition name="slide-down">
+      <div
+        v-if="modelValue"
+        class="fixed right-5 top-5 z-[9999] w-fit min-w-[280px] sm:min-w-[320px] max-w-[calc(100vw-2.5rem)] sm:max-w-[440px] px-5 py-3 rounded-lg border flex items-start gap-3.5 shadow-lg"
+        :class="theme.wrapper"
+      >
+        <Icon :name="theme.icon" :color="theme.iconColor" class="shrink-0 mt-0.5"></Icon>
 
-      <p class="text-base font-semibold flex flex-col flex-1 min-w-0 break-words" :class="theme.label">
-        <span>{{ label }}</span>
-        <span class="text-sm font-medium leading-snug" :class="theme.text">{{ content }}</span>
-      </p>
+        <p class="text-base font-semibold flex flex-col flex-1 min-w-0 break-words" :class="theme.label">
+          <span>{{ label }}</span>
+          <span class="text-sm font-medium leading-snug" :class="theme.text">{{ content }}</span>
+        </p>
 
-      <Icon
-        name="x"
-        color="gray"
-        class="ml-auto shrink-0 mt-0.5 cursor-pointer hover:opacity-70"
-        @click="close"
-      ></Icon>
-    </div>
-  </transition>
+        <Icon
+          name="x"
+          color="gray"
+          class="ml-auto shrink-0 mt-0.5 cursor-pointer hover:opacity-70"
+          @click="close"
+        ></Icon>
+      </div>
+    </transition>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
 import { computed, watch, onUnmounted } from 'vue'
 import Icon from '@/components/custom/Icon.vue'
+
+defineOptions({ inheritAttrs: false })
 
 const props = defineProps({
   modelValue: {
