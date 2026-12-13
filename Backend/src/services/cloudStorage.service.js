@@ -77,7 +77,10 @@ const getS3Client = () => {
       secretAccessKey: cfg.secretAccessKey,
     },
     forcePathStyle:
-      cfg.endpoint.includes("localhost") || cfg.endpoint.includes("127.0.0.1"),
+      cfg.endpoint.includes("localhost") ||
+      cfg.endpoint.includes("127.0.0.1") ||
+      cfg.endpoint.includes("supabase.co") ||
+      cfg.endpoint.includes("backblazeb2.com"),
   });
   cachedClientKey = key;
   return { client: cachedClient, cfg };
