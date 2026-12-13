@@ -9,6 +9,7 @@ const {
 } = require("../helpers/passwordHistory");
 const { formatDateVN } = require("../helpers/dateFormat");
 const sessionEvents = require("./sessionEvents.service");
+const cloudStorage = require("./cloudStorage.service");
 
 const formatAdminUser = (u) => ({
   id: u.id,
@@ -39,48 +40,52 @@ const formatAdminUser = (u) => ({
 
 const getAdminDashboard = async () => {
   const now = new Date();
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const since24h = new Date(now.getTime() - 24 * 60 * 60 * 1000);
   const startOfThisMonth = new Date(now.getFullYear(), now.getMonth(), 1);
   const startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
 
+  const dbQuotaMb = Math.max(
+    1,
+    Number.parseInt(String(process.env.DB_STORAGE_QUOTA_MB || "512"), 10) || 512,
+  );
+  const dbQuotaBytes = dbQuotaMb * 1024 * 1024;
+  const serverRamQuotaMb = Math.max(
+    64,
+    Number.parseInt(String(process.env.SERVER_RAM_QUOTA_MB || "512"), 10) || 512,
+  );
+  const serverRamQuotaBytes = serverRamQuotaMb * 1024 * 1024;
+
   const [
     allUsers,
-    sessionsToday,
-    runningSessions,
-    totalExams,
-    totalSubmissions,
-    violationAgg,
-    categories,
+    recent24hAuditLogs,
+    pendingReportsCount,
+    dbSizeRows,
+    cloudUsage,
+    activeAnnouncementsCount,
   ] = await Promise.all([
     prisma.users.findMany({
       where: { role: { in: ["teacher", "student"] } },
       select: { id: true, role: true, is_active: true, created_at: true },
     }),
-    prisma.exam_sessions.count({
-      where: {
-        start_time: { lt: endOfToday },
-        end_time: { gte: startOfToday },
-      },
+    prisma.audit_logs.findMany({
+      where: { created_at: { gte: since24h } },
+      select: { action: true, status: true, ip_address: true },
     }),
-    prisma.exam_sessions.count({
-      where: {
-        start_time: { lte: now },
-        end_time: { gte: now },
-      },
+    prisma.reports.count({
+      where: { target_role: "admin", status: "pending" },
     }),
-    prisma.exams.count(),
-    prisma.exam_participants.count({
-      where: { status: "submitted" },
-    }),
-    prisma.exam_participants.aggregate({
-      _sum: { violation_count: true },
-    }),
-    prisma.categories.findMany({
-      include: {
-        _count: { select: { questions: true } },
-      },
-    }),
+    prisma
+      .$queryRaw`SELECT pg_database_size(current_database())::bigint AS size_bytes`
+      .catch(() => [{ size_bytes: 0 }]),
+    cloudStorage.getCloudStorageUsage(),
+    prisma.system_announcements
+      .count({
+        where: {
+          is_active: true,
+          OR: [{ expires_at: null }, { expires_at: { gt: now } }],
+        },
+      })
+      .catch(() => 0),
   ]);
 
   const totalUsers = allUsers.length;
@@ -104,7 +109,35 @@ const getAdminDashboard = async () => {
         ? 100
         : 0;
 
-  // Build last 6 months growth chart
+  let blockedEvents24h = 0;
+  let failedLogins24h = 0;
+  const uniqueIps24h = new Set();
+  for (const row of recent24hAuditLogs) {
+    if (row.ip_address) uniqueIps24h.add(row.ip_address);
+    if (row.action === "login_failed" || row.action === "admin_2fa_failed") {
+      failedLogins24h += 1;
+    }
+    if (
+      row.status === "blocked" ||
+      row.action === "waf_blocked" ||
+      row.action === "rate_limit_exceeded"
+    ) {
+      blockedEvents24h += 1;
+    }
+  }
+
+  const dbUsedBytes = Number(dbSizeRows?.[0]?.size_bytes || 0);
+  const dbRemainingBytes = Math.max(0, dbQuotaBytes - dbUsedBytes);
+  const dbUsedPercent = Number(Math.min(100, (dbUsedBytes / dbQuotaBytes) * 100).toFixed(2));
+
+  const memUsage = process.memoryUsage();
+  const ramUsedBytes = Number(memUsage.rss || 0);
+  const ramRemainingBytes = Math.max(0, serverRamQuotaBytes - ramUsedBytes);
+  const ramUsedPercent = Number(
+    Math.min(100, (ramUsedBytes / serverRamQuotaBytes) * 100).toFixed(1),
+  );
+
+  // Build last 6 months user growth chart
   const monthLabels = [];
   const teacherSeries = [];
   const studentSeries = [];
@@ -132,18 +165,6 @@ const getAdminDashboard = async () => {
     );
   }
 
-  // Group questions by subject name (merging same-name categories across teachers)
-  const subjectTotals = new Map();
-  for (const cat of categories) {
-    const count = cat._count?.questions ?? 0;
-    if (count <= 0) continue;
-    const key = cat.name.trim();
-    subjectTotals.set(key, (subjectTotals.get(key) || 0) + count);
-  }
-  const sortedSubjects = Array.from(subjectTotals.entries())
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 6);
-
   return {
     stats: {
       totalUsers,
@@ -151,20 +172,34 @@ const getAdminDashboard = async () => {
       studentCount,
       lockedUsers,
       growthPercent,
-      sessionsToday,
-      runningSessions,
-      totalViolations: violationAgg._sum?.violation_count ?? 0,
-      totalExams,
-      totalSubmissions,
+      blockedEvents24h,
+      failedLogins24h,
+      uniqueIps24h: uniqueIps24h.size,
+      pendingReportsCount,
+      activeAnnouncementsCount,
+    },
+    storage: {
+      database: {
+        provider: "PostgreSQL (Neon)",
+        usedBytes: dbUsedBytes,
+        quotaBytes: dbQuotaBytes,
+        remainingBytes: dbRemainingBytes,
+        usedPercent: dbUsedPercent,
+      },
+      cloud: cloudUsage,
+      serverMemory: {
+        provider: "Render Runtime RAM",
+        usedBytes: ramUsedBytes,
+        quotaBytes: serverRamQuotaBytes,
+        remainingBytes: ramRemainingBytes,
+        usedPercent: ramUsedPercent,
+        uptimeSeconds: Math.floor(process.uptime()),
+      },
     },
     growthChart: {
       categories: monthLabels,
       teachers: teacherSeries,
       students: studentSeries,
-    },
-    questionsBySubject: {
-      labels: sortedSubjects.map(([name]) => name),
-      series: sortedSubjects.map(([, count]) => count),
     },
   };
 };

@@ -3,6 +3,25 @@ import { API_BASE } from './config'
 
 const API_ADMIN_BASE = `${API_BASE}/admin`
 
+export interface StorageMeterDto {
+  provider: string
+  usedBytes: number
+  quotaBytes: number
+  remainingBytes: number
+  usedPercent: number
+}
+
+export interface CloudStorageMeterDto extends StorageMeterDto {
+  configured: boolean
+  bucket: string | null
+  objectCount: number
+  error?: boolean
+}
+
+export interface ServerMemoryMeterDto extends StorageMeterDto {
+  uptimeSeconds: number
+}
+
 export interface AdminDashboardDto {
   stats: {
     totalUsers: number
@@ -10,20 +29,21 @@ export interface AdminDashboardDto {
     studentCount: number
     lockedUsers: number
     growthPercent: number
-    sessionsToday: number
-    runningSessions: number
-    totalViolations: number
-    totalExams: number
-    totalSubmissions: number
+    blockedEvents24h: number
+    failedLogins24h: number
+    uniqueIps24h: number
+    pendingReportsCount: number
+    activeAnnouncementsCount: number
+  }
+  storage: {
+    database: StorageMeterDto
+    cloud: CloudStorageMeterDto
+    serverMemory: ServerMemoryMeterDto
   }
   growthChart: {
     categories: string[]
     teachers: number[]
     students: number[]
-  }
-  questionsBySubject: {
-    labels: string[]
-    series: number[]
   }
 }
 
