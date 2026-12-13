@@ -722,6 +722,22 @@ const toApiError = (err) => {
       `GEMINI_API_KEY trên máy chủ không hợp lệ, bị thu hồi hoặc chưa được cấp quyền${detail ? ` (${detail})` : ""}. Vui lòng tạo API key mới trong Google AI Studio và cập nhật biến GEMINI_API_KEY trên Render.`,
     );
   }
+  if (err instanceof GroqError) {
+    const detail = sanitizeDiagnosticText(err.message);
+    if (err.status === 401 || err.status === 403) {
+      return new ApiError(
+        422,
+        `GROQ_API_KEY trên máy chủ không hợp lệ hoặc bị thu hồi${detail ? ` (${detail})` : ""}. Vui lòng tạo API key mới tại console.groq.com và cập nhật biến GROQ_API_KEY trên Render.`,
+      );
+    }
+    if (err.status === 429) {
+      return new ApiError(
+        429,
+        "Groq AI đang đạt giới hạn tốc độ tạm thời. Vui lòng đợi vài giây rồi thử lại.",
+      );
+    }
+    return new ApiError(422, `Groq AI chưa nhận dạng được tệp: ${detail}`);
+  }
   if (err instanceof GeminiError) {
     if (err.status === 429) {
       return new ApiError(
@@ -793,10 +809,13 @@ const prepareExamInput = ({ fileName, mimeType, base64Data }) => {
     );
   }
 
-  if (!String(process.env.GEMINI_API_KEY || "").trim()) {
+  if (
+    !String(process.env.GEMINI_API_KEY || "").trim() &&
+    !String(process.env.GROQ_API_KEY || "").trim()
+  ) {
     throw new ApiError(
       422,
-      "Chức năng tạo đề từ file bắt buộc dùng Gemini AI nhưng máy chủ chưa cấu hình GEMINI_API_KEY. Vui lòng kiểm tra biến môi trường GEMINI_API_KEY trên Render.",
+      "Chức năng tạo đề từ file cần ít nhất một API key AI (GEMINI_API_KEY hoặc GROQ_API_KEY). Vui lòng kiểm tra biến môi trường trên Render.",
     );
   }
 
@@ -824,8 +843,157 @@ const prepareExamInput = ({ fileName, mimeType, base64Data }) => {
   return { fileName: safeName, ext, cleanBase64, buffer, isBinaryForAi, normalizedMime };
 };
 
+// ---------------------------------------------------------------------------
+// Gọi Groq AI (OpenAI-compatible REST API - dự phòng / thay thế Gemini)
+// ---------------------------------------------------------------------------
+
+class GroqError extends Error {
+  constructor(message, status = null) {
+    super(message);
+    this.name = "GroqError";
+    this.status = status;
+  }
+}
+
+const GROQ_TEXT_MODELS = [
+  "llama-3.3-70b-versatile",
+  "meta-llama/llama-4-scout-17b-16e-instruct",
+  "llama-3.1-8b-instant",
+];
+
+const GROQ_VISION_MODELS = [
+  "meta-llama/llama-4-scout-17b-16e-instruct",
+  "meta-llama/llama-4-maverick-17b-128e-instruct",
+];
+
+const callGroqOnce = async ({ apiKey, model, messages, timeoutMs = 30000 }) => {
+  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model,
+      messages,
+      temperature: 0.1,
+      max_tokens: 8192,
+      response_format: { type: "json_object" },
+    }),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+
+  if (!res.ok) {
+    let apiMessage = "";
+    try {
+      const errBody = await res.json();
+      apiMessage = errBody?.error?.message || "";
+    } catch {
+      apiMessage = await res.text().catch(() => "");
+    }
+    throw new GroqError(
+      sanitizeDiagnosticText(apiMessage) || `HTTP ${res.status}`,
+      res.status,
+    );
+  }
+
+  const data = await res.json();
+  const textOut = data?.choices?.[0]?.message?.content || "";
+  if (!textOut) {
+    throw new GroqError("Groq AI không trả về nội dung", 422);
+  }
+  const { data: parsed, truncated } = extractJsonFromGeminiText(textOut);
+  const rawQuestions = Array.isArray(parsed) ? parsed : parsed?.questions;
+  return {
+    questions: Array.isArray(rawQuestions) ? rawQuestions : [],
+    truncated: Boolean(truncated) || data?.choices?.[0]?.finish_reason === "length",
+    model,
+  };
+};
+
+const callGroqExtractor = async ({ text, mimeType, base64Data }) => {
+  const apiKey = String(process.env.GROQ_API_KEY || "").trim();
+  if (!apiKey) {
+    throw new GroqError("Chưa cấu hình GROQ_API_KEY", 401);
+  }
+
+  const isImage = Boolean(base64Data && mimeType && mimeType.startsWith("image/"));
+  const configuredModel = String(process.env.GROQ_MODEL || "").trim();
+  const candidateModels = isImage
+    ? configuredModel
+      ? [configuredModel, ...GROQ_VISION_MODELS.filter((m) => m !== configuredModel)]
+      : GROQ_VISION_MODELS
+    : configuredModel
+      ? [configuredModel, ...GROQ_TEXT_MODELS.filter((m) => m !== configuredModel)]
+      : GROQ_TEXT_MODELS;
+
+  const prompt = buildGeminiPrompt();
+
+  const tryModels = async (messages) => {
+    let lastErr = null;
+    for (const model of candidateModels) {
+      try {
+        return await callGroqOnce({
+          apiKey,
+          model,
+          messages,
+          timeoutMs: isImage ? 45000 : 30000,
+        });
+      } catch (err) {
+        lastErr = err;
+        if (err instanceof GroqError && (err.status === 401 || err.status === 403)) {
+          throw err;
+        }
+        console.warn(`[Groq] Model ${model} lỗi (${err?.message || err}), thử model tiếp...`);
+      }
+    }
+    throw lastErr || new GroqError("Không thể gọi Groq AI", 422);
+  };
+
+  if (isImage) {
+    const res = await tryModels([
+      {
+        role: "user",
+        content: [
+          { type: "text", text: prompt },
+          {
+            type: "image_url",
+            image_url: { url: `data:${mimeType};base64,${base64Data}` },
+          },
+        ],
+      },
+    ]);
+    return {
+      questions: normalizeAiQuestions(res.questions),
+      truncated: res.truncated,
+      model: res.model,
+    };
+  }
+
+  const chunks = splitTextIntoChunks(text).slice(0, MAX_CHUNKS);
+  const allRawQuestions = [];
+  let truncated = false;
+  let usedModel = candidateModels[0];
+
+  for (const chunk of chunks) {
+    const res = await tryModels([
+      { role: "system", content: "Bạn chỉ trả về JSON thuần hợp lệ đúng schema đã yêu cầu." },
+      { role: "user", content: `${prompt}\n\n---\nNỘI DUNG ĐỀ THI:\n${chunk}` },
+    ]);
+    allRawQuestions.push(...res.questions);
+    if (res.truncated) truncated = true;
+    usedModel = res.model;
+  }
+
+  return {
+    questions: normalizeAiQuestions(allRawQuestions),
+    truncated,
+    model: usedModel,
+  };
+};
+
 /**
- * Cổng kiểm duyệt bảo mật 4 lớp trước khi gửi tệp sang Gemini AI:
+ * Cổng kiểm duyệt bảo mật 4 lớp trước khi gửi tệp sang AI:
  * 1. Tải tạm tệp gốc vào vùng cách ly Quarantine trên Cloud Storage (Cloudflare R2 / S3) bằng tên UUID.
  * 2. Deep Content Inspection (DOCX OpenXML/ZIP-Bomb/Macro/XXE, PDF EOF/JS/OpenAction, Ảnh CDR sharp, TXT UTF-8).
  * 3. Quét mã độc (EICAR + heuristics + VirusTotal SHA-256).
@@ -853,20 +1021,33 @@ const verifyAndStageExamFile = async (prepared, { teacherId = null, req = null }
     });
   };
 
+  const cloudRequired = String(process.env.CLOUD_STORAGE_REQUIRED || "").toLowerCase() === "true";
+
   try {
     if (isCloudStorageConfigured()) {
-      quarantineKey = buildExamObjectKey("quarantine", ext);
-      await uploadBufferToCloud({
-        key: quarantineKey,
-        buffer: prepared.buffer,
-        contentType: normalizedMime,
-        isInlineMedia: false,
-        metadata: {
-          zone: "quarantine",
-          uploadedBy: teacherId || "unknown",
-          ext,
-        },
-      });
+      try {
+        quarantineKey = buildExamObjectKey("quarantine", ext);
+        await uploadBufferToCloud({
+          key: quarantineKey,
+          buffer: prepared.buffer,
+          contentType: normalizedMime,
+          isInlineMedia: false,
+          metadata: {
+            zone: "quarantine",
+            uploadedBy: teacherId || "unknown",
+            ext,
+          },
+        });
+      } catch (cloudErr) {
+        quarantineKey = null;
+        console.warn("[CloudStorage] Upload Quarantine lỗi:", cloudErr?.message || cloudErr);
+        if (cloudRequired) {
+          throw new ApiError(
+            422,
+            `Không thể tải tệp lên Cloud Storage (${sanitizeDiagnosticText(cloudErr?.message || "Lỗi kết nối S3/Supabase")}). Vui lòng kiểm tra cấu hình Cloud Storage trên Render.`,
+          );
+        }
+      }
     }
 
     let sanitizedWithCdr = false;
@@ -890,39 +1071,49 @@ const verifyAndStageExamFile = async (prepared, { teacherId = null, req = null }
     const scanResult = await scanUploadedBuffer(prepared.buffer, { ext, fileName });
 
     let cloudStorage = { stored: false, provider: "not-configured", key: null };
-    if (isCloudStorageConfigured()) {
-      const cleanKey = buildExamObjectKey("clean", ext);
-      cloudStorage = await uploadBufferToCloud({
-        key: cleanKey,
-        buffer: prepared.buffer,
-        contentType: prepared.normalizedMime,
-        isInlineMedia: false,
-        metadata: {
-          zone: "clean",
-          uploadedBy: teacherId || "unknown",
-          sha256: scanResult.sha256,
-          scanner: scanResult.scanner,
-          cdr: sanitizedWithCdr ? "true" : "false",
-        },
-      });
-      await deleteObjectFromCloud(quarantineKey);
-      quarantineKey = null;
+    if (isCloudStorageConfigured() && quarantineKey) {
+      try {
+        const cleanKey = buildExamObjectKey("clean", ext);
+        cloudStorage = await uploadBufferToCloud({
+          key: cleanKey,
+          buffer: prepared.buffer,
+          contentType: prepared.normalizedMime,
+          isInlineMedia: false,
+          metadata: {
+            zone: "clean",
+            uploadedBy: teacherId || "unknown",
+            sha256: scanResult.sha256,
+            scanner: scanResult.scanner,
+            cdr: sanitizedWithCdr ? "true" : "false",
+          },
+        });
+        await deleteObjectFromCloud(quarantineKey);
+        quarantineKey = null;
 
-      writeAuditLog({
-        userId: teacherId,
-        actorRole: req?.user?.role || "teacher",
-        action: "exam_file_cloud_stored",
-        resource: "exam:upload",
-        status: "success",
-        req,
-        detail: `Tệp đề thi đã qua kiểm duyệt sâu & lưu an toàn trên ${cloudStorage.provider} (${cleanKey})`,
-        metadata: {
-          sha256: scanResult.sha256,
-          scanner: scanResult.scanner,
-          cdr: sanitizedWithCdr,
-          objectKey: cleanKey,
-        },
-      });
+        writeAuditLog({
+          userId: teacherId,
+          actorRole: req?.user?.role || "teacher",
+          action: "exam_file_cloud_stored",
+          resource: "exam:upload",
+          status: "success",
+          req,
+          detail: `Tệp đề thi đã qua kiểm duyệt sâu & lưu an toàn trên ${cloudStorage.provider} (${cleanKey})`,
+          metadata: {
+            sha256: scanResult.sha256,
+            scanner: scanResult.scanner,
+            cdr: sanitizedWithCdr,
+            objectKey: cleanKey,
+          },
+        });
+      } catch (cloudErr) {
+        console.warn("[CloudStorage] Chuyển Clean lỗi:", cloudErr?.message || cloudErr);
+        if (cloudRequired) {
+          throw new ApiError(
+            422,
+            `Không thể lưu tệp đã kiểm duyệt lên Cloud Storage (${sanitizeDiagnosticText(cloudErr?.message || "Lỗi kết nối S3/Supabase")}).`,
+          );
+        }
+      }
     }
 
     prepared.securityMeta = {
@@ -946,13 +1137,50 @@ const verifyAndStageExamFile = async (prepared, { teacherId = null, req = null }
 
 const runExtractionFromPrepared = async (prepared) => {
   const { ext, isBinaryForAi, normalizedMime } = prepared;
+  const hasGemini = Boolean(String(process.env.GEMINI_API_KEY || "").trim());
+  const hasGroq = Boolean(String(process.env.GROQ_API_KEY || "").trim());
+  const groqSupportsInput = !isBinaryForAi || normalizedMime.startsWith("image/");
+
   try {
     let aiResult;
+    let engine = "gemini-ai";
+    let engineLabel = "";
+    const warnings = [];
+
     if (isBinaryForAi) {
       const b64 = prepared.cleanBase64;
       prepared.buffer = null;
       prepared.cleanBase64 = "";
-      aiResult = await callGeminiExtractor({ mimeType: normalizedMime, base64Data: b64 });
+
+      if (hasGemini) {
+        try {
+          aiResult = await callGeminiExtractor({ mimeType: normalizedMime, base64Data: b64 });
+          engine = "gemini-ai";
+          engineLabel = `Gemini AI nhận dạng tự do (${aiResult.model})`;
+        } catch (geminiErr) {
+          if (hasGroq && groqSupportsInput) {
+            console.warn(
+              "[AIExamParser] Gemini lỗi, tự động chuyển sang Groq Vision:",
+              geminiErr?.message || geminiErr,
+            );
+            aiResult = await callGroqExtractor({ mimeType: normalizedMime, base64Data: b64 });
+            engine = "groq-ai";
+            engineLabel = `Groq AI Vision (${aiResult.model})`;
+            warnings.push("Gemini AI tạm lỗi nên hệ thống đã tự động chuyển sang Groq AI.");
+          } else {
+            throw geminiErr;
+          }
+        }
+      } else if (hasGroq && groqSupportsInput) {
+        aiResult = await callGroqExtractor({ mimeType: normalizedMime, base64Data: b64 });
+        engine = "groq-ai";
+        engineLabel = `Groq AI Vision (${aiResult.model})`;
+      } else {
+        throw new ApiError(
+          422,
+          "Định dạng PDF cần GEMINI_API_KEY. Với ảnh chụp (PNG/JPG) hoặc Word/TXT có thể dùng GROQ_API_KEY.",
+        );
+      }
     } else {
       const rawBuffer = prepared.buffer;
       prepared.buffer = null;
@@ -967,10 +1195,33 @@ const runExtractionFromPrepared = async (prepared) => {
           "Không đọc được chữ trong tệp này (có thể toàn bộ nội dung là hình ảnh). Hãy xuất tệp thành PDF hoặc chụp ảnh rồi tải lên.",
         );
       }
-      aiResult = await callGeminiExtractor({ text });
+
+      if (hasGemini) {
+        try {
+          aiResult = await callGeminiExtractor({ text });
+          engine = "gemini-ai";
+          engineLabel = `Gemini AI nhận dạng tự do (${aiResult.model})`;
+        } catch (geminiErr) {
+          if (hasGroq) {
+            console.warn(
+              "[AIExamParser] Gemini lỗi, tự động chuyển sang Groq AI:",
+              geminiErr?.message || geminiErr,
+            );
+            aiResult = await callGroqExtractor({ text });
+            engine = "groq-ai";
+            engineLabel = `Groq AI nhận dạng tự do (${aiResult.model})`;
+            warnings.push("Gemini AI tạm lỗi nên hệ thống đã tự động chuyển sang Groq AI.");
+          } else {
+            throw geminiErr;
+          }
+        }
+      } else {
+        aiResult = await callGroqExtractor({ text });
+        engine = "groq-ai";
+        engineLabel = `Groq AI nhận dạng tự do (${aiResult.model})`;
+      }
     }
 
-    const warnings = [];
     const inferredCount = aiResult.questions.filter((q) => !q.hasExplicitCorrect).length;
     if (inferredCount > 0) {
       warnings.push(
@@ -985,8 +1236,8 @@ const runExtractionFromPrepared = async (prepared) => {
 
     return {
       status: "completed",
-      engine: "gemini-ai",
-      engineLabel: `Gemini AI nhận dạng tự do (${aiResult.model})`,
+      engine,
+      engineLabel,
       aiConfigured: true,
       questions: aiResult.questions,
       warnings,

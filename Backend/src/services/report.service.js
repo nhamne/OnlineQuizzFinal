@@ -1,5 +1,6 @@
 const prisma = require("../config/db");
 const ApiError = require("../helpers/apiError");
+const notificationService = require("./notification.service");
 
 const formatUserName = (u) =>
   [u?.last_name, u?.first_name].filter(Boolean).join(" ").trim() || u?.email || "Người dùng";
@@ -266,7 +267,60 @@ const createReport = async (reporterId, payload, reporterRoleInput = null) => {
     include: REPORT_INCLUDE,
   });
 
-  return formatReport(created, reporterRole);
+  const formatted = formatReport(created, reporterRole);
+
+  // Gửi thông báo vào Trung tâm thông báo của người nhận báo cáo (Giáo viên hoặc Admin)
+  try {
+    const reporterName = formatted.reporter?.name || "Người dùng";
+    const isFromTeacher = reporterRole === "teacher";
+    const sourceText =
+      sourceType === "shared_bank"
+        ? "câu hỏi trong Kho chia sẻ"
+        : formatted.session?.name
+          ? `ca thi "${formatted.session.name}"`
+          : "đề thi";
+
+    if (targetRole === "teacher" && resolvedTeacherId) {
+      await notificationService.createNotificationsForUsers([resolvedTeacherId], {
+        category: "report_received",
+        severity: "warning",
+        senderRole: isFromTeacher ? "teacher" : "student",
+        senderName: reporterName,
+        title: isFromTeacher
+          ? `GV ${reporterName} báo cáo ${sourceText}`
+          : `Học sinh ${reporterName} báo cáo ${sourceText}`,
+        content: `Lý do: ${formatted.reason}. ${formatted.content.slice(0, 180)}`,
+        actionUrl: "/teacher/reports",
+        actionLabel: "Xem & xử lý báo cáo",
+        refKey: `report:${created.id}`,
+      });
+    } else if (targetRole === "admin") {
+      const admins = await prisma.users.findMany({
+        where: { role: "admin", is_active: true },
+        select: { id: true },
+      });
+      if (admins.length > 0) {
+        await notificationService.createNotificationsForUsers(
+          admins.map((a) => a.id),
+          {
+            category: "report_received",
+            severity: "warning",
+            senderRole: reporterRole,
+            senderName: reporterName,
+            title: `Báo cáo mới từ ${isFromTeacher ? "GV" : "HS"} ${reporterName}`,
+            content: `Lý do: ${formatted.reason}. ${formatted.content.slice(0, 180)}`,
+            actionUrl: "/admin/reports",
+            actionLabel: "Mở trang duyệt báo cáo",
+            refKey: `report:${created.id}`,
+          },
+        );
+      }
+    }
+  } catch (notifyErr) {
+    console.warn("[Reports] Không thể tạo thông báo báo cáo mới:", notifyErr?.message || notifyErr);
+  }
+
+  return formatted;
 };
 
 const getMyReports = async (userId, viewerRole = "student") => {
@@ -319,6 +373,18 @@ const resolveTeacherReport = async (reportId, teacherId, payload) => {
         resolved_at: new Date(),
       },
       include: REPORT_INCLUDE,
+    });
+    const teacherName = formatUserName(updated.target_teacher);
+    await notificationService.createNotificationsForUsers([updated.reporter_id], {
+      category: "report_resolved",
+      severity: "info",
+      senderRole: "teacher",
+      senderName: teacherName,
+      title: `GV ${teacherName} đã phản hồi báo cáo của bạn`,
+      content: updated.response_note || "Giáo viên đã kiểm tra và giữ nguyên câu hỏi/đáp án.",
+      actionUrl: updated.reporter?.role === "teacher" ? "/teacher/reports" : "/student/my-reports",
+      actionLabel: "Xem phản hồi",
+      refKey: `report-resolved:${updated.id}`,
     });
     return { report: formatReport(updated, "teacher"), regradedCount: 0 };
   }
@@ -439,6 +505,25 @@ const resolveTeacherReport = async (reportId, teacherId, payload) => {
     include: REPORT_INCLUDE,
   });
 
+  if (refreshed?.reporter_id) {
+    const teacherName = formatUserName(refreshed.target_teacher);
+    await notificationService.createNotificationsForUsers([refreshed.reporter_id], {
+      category: "report_resolved",
+      severity: "info",
+      senderRole: "teacher",
+      senderName: teacherName,
+      title: `GV ${teacherName} đã xử lý báo cáo của bạn`,
+      content:
+        refreshed.response_note ||
+        (regradedCount > 0
+          ? `Đã cập nhật câu hỏi/đáp án và chấm lại điểm cho ${regradedCount} bài thi.`
+          : "Giáo viên đã cập nhật câu hỏi/đáp án theo báo cáo của bạn."),
+      actionUrl: refreshed.reporter?.role === "teacher" ? "/teacher/reports" : "/student/my-reports",
+      actionLabel: "Xem phản hồi",
+      refKey: `report-resolved:${refreshed.id}`,
+    });
+  }
+
   return {
     report: formatReport(refreshed, "teacher"),
     regradedCount,
@@ -500,6 +585,41 @@ const resolveAdminReport = async (reportId, payload) => {
     where: { id: rid },
     include: REPORT_INCLUDE,
   });
+
+  if (refreshed?.reporter_id) {
+    await notificationService.createNotificationsForUsers([refreshed.reporter_id], {
+      category: "report_resolved",
+      severity: "info",
+      senderRole: "admin",
+      senderName: "Quản trị viên",
+      title: "Quản trị viên đã xử lý báo cáo của bạn",
+      content: refreshed.response_note || "Báo cáo học liệu của bạn đã được xử lý.",
+      actionUrl: refreshed.reporter?.role === "teacher" ? "/teacher/reports" : "/student/my-reports",
+      actionLabel: "Xem chi tiết",
+      refKey: `report-resolved:${refreshed.id}`,
+    });
+  }
+
+  if (
+    unshareQuestion &&
+    refreshed?.questions?.teacher_id &&
+    refreshed.questions.teacher_id !== refreshed.reporter_id
+  ) {
+    await notificationService.createNotificationsForUsers([refreshed.questions.teacher_id], {
+      category: "shared_bank",
+      severity: "warning",
+      senderRole: "admin",
+      senderName: "Quản trị viên",
+      title: "Quản trị viên đã gỡ 1 câu hỏi khỏi Kho chia sẻ",
+      content:
+        refreshed.response_note ||
+        "Một câu hỏi bạn chia sẻ đã được Quản trị viên gỡ khỏi Kho chia sẻ sau khi tiếp nhận báo cáo.",
+      actionUrl: "/teacher/question-bank",
+      actionLabel: "Kiểm tra kho câu hỏi",
+      refKey: `report-unshare:${refreshed.id}`,
+    });
+  }
+
   return formatReport(refreshed, "admin");
 };
 

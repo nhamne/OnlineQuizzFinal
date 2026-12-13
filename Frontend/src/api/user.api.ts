@@ -164,10 +164,29 @@ export interface UserAnnouncementItemDto {
   authorName: string
 }
 
+export interface PersonalNotificationItemDto {
+  id: number
+  category: 'exam_session' | 'report_received' | 'report_resolved' | 'shared_bank' | 'admin_announcement' | 'system' | string
+  categoryLabel: string
+  severity: 'info' | 'warning' | 'critical'
+  senderRole: 'admin' | 'teacher' | 'student' | 'system' | string
+  senderRoleLabel: string
+  senderName: string
+  title: string
+  content: string
+  actionUrl?: string
+  actionLabel?: string
+  isRead: boolean
+  refKey?: string | null
+  createdAt?: string | null
+}
+
 export interface UserNoticesResponseDto {
   systemAlerts: SystemAutoAlertDto[]
   adminAnnouncements: UserAnnouncementItemDto[]
+  personalNotifications?: PersonalNotificationItemDto[]
   securityMeta?: Partial<UserProfileDto>
+  unreadCount?: number
   totalCount: number
 }
 
@@ -175,4 +194,13 @@ export const getMyNoticesApi = async (): Promise<UserNoticesResponseDto> => {
   const response = await fetchWithAuth(`${API_USER_BASE}/me/notices`, { method: 'GET' })
   const result = await parseUserResponse(response, 'Không thể tải thông báo hệ thống')
   return result.data
+}
+
+export const markNoticesReadApi = async (notificationId?: number): Promise<{ updatedCount: number }> => {
+  const response = await fetchWithAuth(`${API_USER_BASE}/me/notices/read`, {
+    method: 'POST',
+    body: JSON.stringify(notificationId ? { notificationId } : { markAll: true }),
+  })
+  const result = await parseUserResponse(response, 'Không thể cập nhật trạng thái đã đọc')
+  return result.data || { updatedCount: 0 }
 }

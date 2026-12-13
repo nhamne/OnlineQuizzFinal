@@ -15,7 +15,7 @@
 
     <!-- Desktop Left Sidebar (Danh mục kho câu hỏi & Chương) -->
     <div
-      class="hidden md:flex flex-col w-72 lg:w-80 bg-white border-r border-gray-200 shrink-0 h-full overflow-y-auto custom-scrollbar"
+      class="hidden md:flex flex-col w-72 lg:w-80 bg-white border-r border-gray-200 shrink-0 h-full overflow-hidden"
     >
       <div
         class="w-full md:h-20 px-4 lg:px-5 bg-white border-b border-gray-200 flex items-center shrink-0"
@@ -31,15 +31,19 @@
         </div>
       </div>
 
-      <!-- Kho chia sẻ (chỉ duyệt & lưu về kho cá nhân theo chuẩn Azota) -->
-      <div class="px-2.5 pt-3 pb-3">
-        <div class="flex items-center justify-between ml-2 mr-1 mb-1.5">
-          <div class="text-[11px] uppercase font-bold tracking-wider text-emerald-700 flex items-center gap-1">
-            <Icon name="share" size="12" />
-            <span>Kho chia sẻ</span>
+      <!-- Chia 2 nửa 50% / 50% độc lập cho Kho chia sẻ và Kho của tôi -->
+      <div class="flex-1 min-h-0 flex flex-col">
+        <!-- Kho chia sẻ (50% chiều cao, cuộn riêng khi dài) -->
+        <div class="basis-1/2 min-h-0 flex flex-col px-2.5 pt-3 pb-2">
+          <div class="flex items-center justify-between ml-2 mr-1 mb-1.5 shrink-0">
+            <div class="text-[11px] uppercase font-bold tracking-wider text-emerald-700 flex items-center gap-1">
+              <Icon name="share" size="12" />
+              <span>Kho chia sẻ</span>
+            </div>
+            <span class="text-[10px] font-medium text-gray-400">Thư viện chung</span>
           </div>
-          <span class="text-[10px] font-medium text-gray-400">Thư viện chung</span>
-        </div>
+
+          <div class="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-0.5 pb-2">
 
         <div
           @click="selectSharedScope(null)"
@@ -154,23 +158,26 @@
             </div>
           </div>
         </div>
-      </div>
-
-      <!-- Kho của tôi -->
-      <div class="px-2.5 pt-3 pb-6 border-t border-gray-100">
-        <div class="flex items-center justify-between ml-2 mr-1 mb-1.5">
-          <div class="text-[11px] uppercase font-bold tracking-wider text-primary flex items-center gap-1">
-            <Icon name="folder" size="12" />
-            <span>Kho của tôi</span>
           </div>
-          <button
-            type="button"
-            @click="openAddSubjectModal"
-            class="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
-          >
-            + Kho mới
-          </button>
         </div>
+
+        <!-- Kho của tôi (50% chiều cao, cuộn riêng khi dài) -->
+        <div class="basis-1/2 min-h-0 flex flex-col px-2.5 pt-3 pb-2 border-t border-gray-200">
+          <div class="flex items-center justify-between ml-2 mr-1 mb-1.5 shrink-0">
+            <div class="text-[11px] uppercase font-bold tracking-wider text-primary flex items-center gap-1">
+              <Icon name="folder" size="12" />
+              <span>Kho của tôi</span>
+            </div>
+            <button
+              type="button"
+              @click="openAddSubjectModal"
+              class="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+            >
+              + Kho mới
+            </button>
+          </div>
+
+          <div class="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-0.5 pb-10">
 
         <!-- Tất cả kho của tôi -->
         <div
@@ -487,6 +494,8 @@
             </button>
           </div>
         </div>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -527,17 +536,18 @@
             </button>
           </div>
 
-          <!-- Drawer Body -->
-          <div class="flex-1 overflow-y-auto custom-scrollbar p-3 space-y-4">
-            <!-- Kho chia sẻ (Mobile) -->
-            <div>
-              <div class="flex items-center justify-between ml-2 mr-1 mb-1.5">
+          <!-- Drawer Body (chia 50% Kho chia sẻ / 50% Kho của tôi) -->
+          <div class="flex-1 min-h-0 flex flex-col overflow-hidden">
+            <!-- Kho chia sẻ (Mobile - 50%) -->
+            <div class="basis-1/2 min-h-0 flex flex-col p-3 pb-2">
+              <div class="flex items-center justify-between ml-2 mr-1 mb-1.5 shrink-0">
                 <div class="text-[11px] uppercase font-bold tracking-wider text-emerald-700 flex items-center gap-1">
                   <Icon name="share" size="12" />
                   <span>Kho chia sẻ</span>
                 </div>
                 <span class="text-[10px] font-medium text-gray-400">Thư viện chung</span>
               </div>
+              <div class="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-0.5 pb-1">
               <div
                 @click="() => { selectSharedScope(null); isOpenMobileSidebar = false }"
                 :class="
@@ -640,11 +650,12 @@
                   </div>
                 </div>
               </div>
+              </div>
             </div>
 
-            <!-- Kho của tôi (Mobile) -->
-            <div class="pt-3 border-t border-gray-100">
-              <div class="flex items-center justify-between ml-2 mr-1 mb-1.5">
+            <!-- Kho của tôi (Mobile - 50%) -->
+            <div class="basis-1/2 min-h-0 flex flex-col p-3 pt-3 border-t border-gray-200">
+              <div class="flex items-center justify-between ml-2 mr-1 mb-1.5 shrink-0">
                 <div class="text-[11px] uppercase font-bold tracking-wider text-primary flex items-center gap-1">
                   <Icon name="folder" size="12" />
                   <span>Kho của tôi</span>
@@ -662,6 +673,7 @@
                   <Icon name="folder-plus" size="16" />
                 </div>
               </div>
+              <div class="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-0.5 pb-8">
               <div
                 @click="selectMobileSubject('')"
                 :class="
@@ -922,6 +934,7 @@
                     <span>Thêm chương mới</span>
                   </button>
                 </div>
+              </div>
               </div>
             </div>
           </div>

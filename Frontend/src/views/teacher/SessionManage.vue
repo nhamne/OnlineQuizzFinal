@@ -522,6 +522,9 @@
                 <Checkbox v-model="showAnswers">Hiển thị đáp án sau khi thi</Checkbox>
                 <Checkbox v-model="isShuffled">Đảo câu hỏi và đáp án</Checkbox>
                 <Checkbox v-model="allowRetake">Cho phép thi lại</Checkbox>
+                <Checkbox v-if="editingSessionId === null" v-model="sendEmailNotification">
+                  Gửi Email thông báo ca thi cho học sinh
+                </Checkbox>
               </div>
             </div>
           </div>
@@ -559,6 +562,21 @@
     >
       <template #custom-body>
         <div class="p-5 sm:p-6 flex flex-col gap-4">
+          <div
+            v-if="createdSessionInfo?.notificationSummary && createdSessionInfo.notificationSummary.notifiedStudentCount > 0"
+            class="flex items-start gap-2 px-3.5 py-2.5 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-800"
+          >
+            <Icon name="bell" size="16" class="text-blue-600 shrink-0 mt-0.5" />
+            <span>
+              Đã gửi thông báo trong hệ thống tới
+              <strong>{{ createdSessionInfo.notificationSummary.notifiedStudentCount }} học sinh</strong>
+              <template v-if="createdSessionInfo.notificationSummary.emailScheduled">
+                và đang tự động gửi <strong>Email thông báo</strong>.
+              </template>
+              <template v-else>.</template>
+            </span>
+          </div>
+
           <div
             v-if="createdSessionInfo?.password"
             class="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs sm:text-sm text-amber-800"
@@ -908,6 +926,7 @@ const sessionPassword = ref<string>('')
 const showAnswers = ref<boolean>(false)
 const isShuffled = ref<boolean>(false)
 const allowRetake = ref<boolean>(false)
+const sendEmailNotification = ref<boolean>(true)
 const note = ref<string>('')
 
 const listSubject = computed(() => [
@@ -961,6 +980,7 @@ const openCreateModal = () => {
   showAnswers.value = false
   isShuffled.value = false
   allowRetake.value = false
+  sendEmailNotification.value = true
   note.value = ''
   isOpen.value = true
 }
@@ -1090,6 +1110,9 @@ const handleSaveSession = async () => {
       isShuffled: isShuffled.value,
       allowRetake: allowRetake.value,
       note: note.value.trim() || undefined,
+      ...(editingSessionId.value === null
+        ? { sendEmailNotification: sendEmailNotification.value }
+        : {}),
     }
 
     if (editingSessionId.value !== null) {
@@ -1102,7 +1125,17 @@ const handleSaveSession = async () => {
       createdSessionInfo.value = created
       linkQR.value = `${window.location.origin}/student/my-sessions/${created.id}`
       isOpenCreatedSharePopup.value = true
-      showToast('success', 'Thành công', 'Đã tạo ca thi mới!')
+      const notifyCount = created.notificationSummary?.notifiedStudentCount || 0
+      const emailSent = Boolean(created.notificationSummary?.emailScheduled)
+      showToast(
+        'success',
+        'Thành công',
+        notifyCount > 0
+          ? emailSent
+            ? `Đã tạo ca thi mới, gửi thông báo hệ thống & Email tới ${notifyCount} học sinh!`
+            : `Đã tạo ca thi mới và gửi thông báo trong hệ thống tới ${notifyCount} học sinh!`
+          : 'Đã tạo ca thi mới!',
+      )
     }
 
     await fetchSessions()

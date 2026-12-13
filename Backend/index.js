@@ -9,6 +9,7 @@ const cookieParser = require("cookie-parser");
 const helmet = require("helmet");
 const prisma = require("./src/config/db");
 const { ensureExamVariantsSchema } = require("./src/helpers/examVariantSchema");
+const { ensureUserNotificationsTable } = require("./src/services/notification.service");
 const { TRUST_PROXY_HOPS } = require("./src/config/security");
 const {
   globalApiLimiter,
@@ -173,6 +174,7 @@ app.use((err, req, res, next) => {
 
 const PORT = Number(process.env.PORT) || 3000;
 ensureExamVariantsSchema().catch(() => {});
+ensureUserNotificationsTable().catch(() => {});
 const server = app.listen(PORT, () => {
   console.log(`Server is running on port ${PORT}`);
 });

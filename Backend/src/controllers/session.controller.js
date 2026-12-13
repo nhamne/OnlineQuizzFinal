@@ -45,9 +45,16 @@ const getSessionDetail = async (req, res) => {
 const createSession = async (req, res) => {
   try {
     const data = await sessionService.createSession(req.body, req.user.userID);
+    const summary = data?.notificationSummary;
+    let message = "Tạo ca thi thành công!";
+    if (summary && summary.notifiedStudentCount > 0) {
+      message = summary.emailScheduled
+        ? `Tạo ca thi thành công! Đã gửi thông báo trong hệ thống và lên lịch gửi Email tới ${summary.notifiedStudentCount} học sinh.`
+        : `Tạo ca thi thành công! Đã gửi thông báo trong hệ thống tới ${summary.notifiedStudentCount} học sinh.`;
+    }
     res.status(201).json({
       success: true,
-      message: "Tạo ca thi thành công!",
+      message,
       data,
     });
   } catch (error) {

@@ -28,6 +28,11 @@ export interface SessionItemDto {
   totalStudents: number
   submittedCount: number
   participantCount: number
+  notificationSummary?: {
+    notifiedStudentCount: number
+    emailScheduled: boolean
+    emailProvider: string | null
+  }
 }
 
 export interface SessionFormOptionsDto {
@@ -79,6 +84,7 @@ export interface SaveSessionPayload {
   allowRetake: boolean
   maxAttempts?: number
   note?: string
+  sendEmailNotification?: boolean
 }
 
 const parseSessionResponse = async (response: Response, fallbackError: string) => {

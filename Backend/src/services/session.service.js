@@ -2,6 +2,9 @@ const prisma = require("../config/db");
 const ApiError = require("../helpers/apiError");
 const integrityService = require("./integrityTimeline.service");
 const { ensureExamVariantsSchema } = require("../helpers/examVariantSchema");
+const notificationService = require("./notification.service");
+const emailService = require("./email.service");
+const { formatDateTimeVN } = require("../helpers/dateFormat");
 
 const PARTICIPANT_STATUS_LABEL = {
   not_started: "Chưa làm",
@@ -400,7 +403,113 @@ const createSession = async (payload, teacherId) => {
     });
   });
 
-  return formatSessionItem(created);
+  const formatted = formatSessionItem(created);
+  const sendEmailNotification = payload?.sendEmailNotification !== false;
+
+  // Thông báo trong hệ thống (Chuông thông báo) & gửi Email cho toàn bộ học sinh thuộc các lớp trong ca thi
+  let notifiedStudentCount = 0;
+  let emailScheduled = false;
+  const emailProvider = emailService.getConfiguredEmailProvider();
+
+  try {
+    const [teacherUser, enrollments] = await Promise.all([
+      prisma.users.findUnique({
+        where: { id: numericTeacherId },
+        select: { first_name: true, last_name: true, email: true },
+      }),
+      prisma.class_student.findMany({
+        where: { class_id: { in: data.classIds } },
+        include: {
+          users: {
+            select: {
+              id: true,
+              email: true,
+              first_name: true,
+              last_name: true,
+              is_active: true,
+            },
+          },
+          classes: { select: { name: true } },
+        },
+      }),
+    ]);
+
+    const teacherName =
+      [teacherUser?.last_name, teacherUser?.first_name].filter(Boolean).join(" ").trim() ||
+      teacherUser?.email ||
+      "Giáo viên";
+
+    const uniqueStudentsMap = new Map();
+    for (const row of enrollments) {
+      const u = row.users;
+      if (!u || u.is_active === false || uniqueStudentsMap.has(u.id)) continue;
+      const fullName = [u.last_name, u.first_name].filter(Boolean).join(" ").trim() || u.email;
+      uniqueStudentsMap.set(u.id, {
+        id: u.id,
+        email: u.email,
+        fullName,
+        className: row.classes?.name || formatted.nameClass,
+      });
+    }
+
+    const targetStudents = Array.from(uniqueStudentsMap.values());
+    notifiedStudentCount = targetStudents.length;
+
+    if (targetStudents.length > 0) {
+      const startLabel = formatDateTimeVN(created.start_time);
+      const endLabel = formatDateTimeVN(created.end_time);
+      const subjectSuffix = formatted.subjectName ? ` (${formatted.subjectName})` : "";
+
+      await notificationService.createNotificationsForUsers(
+        targetStudents.map((s) => s.id),
+        {
+          category: "exam_session",
+          severity: "info",
+          senderRole: "teacher",
+          senderName: teacherName,
+          title: `Ca thi mới: ${formatted.nameSession}`,
+          content: `GV ${teacherName} vừa tạo ca thi${subjectSuffix} cho lớp ${formatted.nameClass}. Mở thi: ${startLabel} – ${endLabel} (${formatted.duration} phút).`,
+          actionUrl: `/student/my-sessions/${formatted.id}`,
+          actionLabel: "Xem chi tiết ca thi",
+          refKey: `session:${formatted.id}`,
+        },
+      );
+
+      if (sendEmailNotification) {
+        emailScheduled = Boolean(emailProvider);
+        // Chạy nền (non-blocking) để không làm chậm phản hồi tạo ca thi
+        emailService
+          .sendNewSessionEmailsToStudents(targetStudents, {
+            id: formatted.id,
+            name: formatted.nameSession,
+            examName: formatted.examName,
+            subjectName: formatted.subjectName,
+            className: formatted.nameClass,
+            teacherName,
+            startTime: created.start_time,
+            endTime: created.end_time,
+            duration: formatted.duration,
+            questionCount: formatted.questionCount,
+            hasPassword: Boolean(created.password),
+            note: formatted.note,
+          })
+          .catch((err) => {
+            console.warn("[Session] Lỗi gửi email thông báo ca thi mới:", err?.message || err);
+          });
+      }
+    }
+  } catch (notifyErr) {
+    console.warn("[Session] Không thể gửi thông báo ca thi mới:", notifyErr?.message || notifyErr);
+  }
+
+  return {
+    ...formatted,
+    notificationSummary: {
+      notifiedStudentCount,
+      emailScheduled,
+      emailProvider,
+    },
+  };
 };
 
 const updateSession = async (sessionId, payload, teacherId) => {

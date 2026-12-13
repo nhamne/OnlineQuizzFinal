@@ -199,8 +199,9 @@ model users {
   password_histories       password_histories[]
   questions                questions[]
   reports_sent             reports[]           @relation("reports_reporter")
-  reports_received_teacher reports[]           @relation("reports_target_teacher")
+  reports_received_teacher reports[]            @relation("reports_target_teacher")
   system_announcements     system_announcements[]
+  user_notifications       user_notifications[]
 }
 
 model password_histories {
@@ -281,4 +282,24 @@ model system_announcements {
   author      users?    @relation(fields: [created_by], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   @@index([is_active, target_role, created_at])
+}
+
+model user_notifications {
+  id           Int      @id @default(autoincrement())
+  user_id      Int
+  category     String   @default("system") @db.VarChar(40)
+  severity     String   @default("info") @db.VarChar(20)
+  sender_role  String   @default("system") @db.VarChar(20)
+  sender_name  String?  @db.VarChar(120)
+  title        String   @db.VarChar(200)
+  content      String
+  action_url   String?  @db.VarChar(255)
+  action_label String?  @db.VarChar(80)
+  is_read      Boolean  @default(false)
+  ref_key      String?  @db.VarChar(120)
+  created_at   DateTime @default(now()) @db.Timestamp(6)
+  users        users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([user_id, is_read, created_at])
+  @@index([user_id, created_at])
 }

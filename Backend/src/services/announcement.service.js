@@ -1,6 +1,7 @@
 const prisma = require("../config/db");
 const ApiError = require("../helpers/apiError");
 const { buildUserSecurityMeta, PASSWORD_MAX_AGE_DAYS } = require("../helpers/passwordHistory");
+const notificationService = require("./notification.service");
 
 const VALID_SEVERITIES = new Set(["info", "warning", "critical"]);
 const VALID_TARGET_ROLES = new Set(["all", "teacher", "student"]);
@@ -314,11 +315,103 @@ const getActiveNoticesForUser = async (userId) => {
     });
   }
 
+  // Lấy thông báo cá nhân (ca thi mới, báo cáo đề từ GV/HS, phản hồi báo cáo...)
+  const personalNotifications = await notificationService.getUserNotifications(uid, 40);
+  const existingRefKeys = new Set(
+    personalNotifications.map((n) => n.refKey).filter(Boolean),
+  );
+
+  // Tương thích ngược: bổ sung các báo cáo đang chờ xử lý (pending) tạo trước khi có bảng user_notifications
+  try {
+    if (role === "teacher") {
+      const pendingTeacherReports = await prisma.reports.findMany({
+        where: { target_role: "teacher", target_teacher_id: uid, status: "pending" },
+        orderBy: { created_at: "desc" },
+        take: 15,
+        include: {
+          reporter: { select: { first_name: true, last_name: true, email: true, role: true } },
+          exam_sessions: { select: { name: true } },
+        },
+      });
+      for (const r of pendingTeacherReports) {
+        const refKey = `report:${r.id}`;
+        if (existingRefKeys.has(refKey)) continue;
+        const rName =
+          [r.reporter?.last_name, r.reporter?.first_name].filter(Boolean).join(" ").trim() ||
+          r.reporter?.email ||
+          "Người dùng";
+        const fromTeacher = r.reporter?.role === "teacher";
+        personalNotifications.push({
+          id: -r.id,
+          category: "report_received",
+          categoryLabel: "Báo cáo chờ xử lý",
+          severity: "warning",
+          senderRole: fromTeacher ? "teacher" : "student",
+          senderRoleLabel: fromTeacher ? "Giáo viên" : "Học sinh",
+          senderName: rName,
+          title: fromTeacher
+            ? `GV ${rName} báo cáo câu hỏi kho chia sẻ`
+            : `Học sinh ${rName} báo cáo ${r.exam_sessions?.name ? `ca thi "${r.exam_sessions.name}"` : "đề thi"}`,
+          content: `Lý do: ${r.reason}. ${String(r.content || "").slice(0, 160)}`,
+          actionUrl: "/teacher/reports",
+          actionLabel: "Xem & xử lý báo cáo",
+          isRead: false,
+          refKey,
+          createdAt: r.created_at ? r.created_at.toISOString() : null,
+        });
+      }
+    } else if (role === "admin") {
+      const pendingAdminReports = await prisma.reports.findMany({
+        where: { target_role: "admin", status: "pending" },
+        orderBy: { created_at: "desc" },
+        take: 15,
+        include: {
+          reporter: { select: { first_name: true, last_name: true, email: true, role: true } },
+        },
+      });
+      for (const r of pendingAdminReports) {
+        const refKey = `report:${r.id}`;
+        if (existingRefKeys.has(refKey)) continue;
+        const rName =
+          [r.reporter?.last_name, r.reporter?.first_name].filter(Boolean).join(" ").trim() ||
+          r.reporter?.email ||
+          "Người dùng";
+        personalNotifications.push({
+          id: -r.id,
+          category: "report_received",
+          categoryLabel: "Báo cáo chờ duyệt",
+          severity: "warning",
+          senderRole: r.reporter?.role || "teacher",
+          senderRoleLabel: r.reporter?.role === "student" ? "Học sinh" : "Giáo viên",
+          senderName: rName,
+          title: `Báo cáo học liệu mới từ ${rName}`,
+          content: `Lý do: ${r.reason}. ${String(r.content || "").slice(0, 160)}`,
+          actionUrl: "/admin/reports",
+          actionLabel: "Mở trang duyệt báo cáo",
+          isRead: false,
+          refKey,
+          createdAt: r.created_at ? r.created_at.toISOString() : null,
+        });
+      }
+    }
+  } catch (err) {
+    console.warn("[Notices] Không thể tải báo cáo chờ xử lý:", err?.message || err);
+  }
+
+  personalNotifications.sort(
+    (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime(),
+  );
+
+  const unreadPersonalCount = personalNotifications.filter((n) => !n.isRead).length;
+  const unreadCount = unreadPersonalCount + systemAlerts.length + adminAnnouncements.length;
+
   return {
     systemAlerts,
     adminAnnouncements,
+    personalNotifications,
     securityMeta,
-    totalCount: systemAlerts.length + adminAnnouncements.length,
+    unreadCount,
+    totalCount: systemAlerts.length + adminAnnouncements.length + personalNotifications.length,
   };
 };
 

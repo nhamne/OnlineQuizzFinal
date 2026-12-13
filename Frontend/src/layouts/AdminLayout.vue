@@ -23,6 +23,7 @@
         </div>
 
         <div class="flex items-center gap-3">
+          <SystemNoticesBar mode="bell" />
           <div class="hidden sm:flex flex-col items-end">
             <span class="text-sm font-semibold text-gray-800">{{ adminName }}</span>
             <span class="text-xs text-gray-500">{{ adminEmail }}</span>
@@ -113,6 +114,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Sidebar, { type MenuItem } from '@/components/custom/Sidebar.vue'
+import SystemNoticesBar from '@/components/custom/SystemNoticesBar.vue'
 import Icon from '@/components/custom/Icon.vue'
 import { useAuthStore } from '@/stores/authStore'
 import { logoutApi } from '@/api/auth.api'
