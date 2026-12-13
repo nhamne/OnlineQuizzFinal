@@ -79,3 +79,28 @@ body {
   width: 0;
   height: 0;
 }
+
+/* Cho phép window.print() (VD: trang xem kết quả bài thi) phân trang đủ toàn bộ nội dung, không bị cắt 1/1 bởi h-screen / overflow-y-auto */
+@media print {
+  html,
+  body,
+  #app {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  #main-scroll-area {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+
+  .print-layout-root {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+}

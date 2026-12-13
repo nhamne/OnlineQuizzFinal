@@ -1021,6 +1021,178 @@
       </template>
     </Popup>
 
+    <!-- Modal Tùy chọn In / Xuất PDF -->
+    <Popup
+      v-model="isPrintModalOpen"
+      title="In / Xuất PDF đề thi"
+      desc="Chọn phạm vi mã đề và định dạng hiển thị đáp án trước khi xuất file PDF chuẩn khổ A4."
+      icon="download"
+      width="560px"
+      btnCancelText="Hủy"
+      btnAcceptText="Xuất PDF / In ngay"
+      btnAcceptIcon="download"
+      @accept="executePrintExam"
+      @cancel="isPrintModalOpen = false"
+    >
+      <template #custom-body>
+        <div class="p-5 flex flex-col gap-4 text-xs sm:text-sm">
+          <!-- 1. Phạm vi xuất (hiện rõ lựa chọn khi đề có nhiều mã đề) -->
+          <div v-if="hasVariants" class="flex flex-col gap-2">
+            <label class="text-xs font-bold text-gray-700 uppercase tracking-wide">
+              1. Phạm vi mã đề muốn xuất
+            </label>
+            <div class="flex flex-col gap-2">
+              <button
+                type="button"
+                @click="printScope = 'all_variants'"
+                :class="
+                  printScope === 'all_variants'
+                    ? 'border-indigo-500 bg-indigo-50/70 ring-1 ring-indigo-500/30'
+                    : 'border-gray-200 bg-white hover:bg-gray-50'
+                "
+                class="p-3 rounded-xl border text-left flex items-start gap-3 transition-all cursor-pointer"
+              >
+                <span
+                  :class="printScope === 'all_variants' ? 'border-indigo-600 bg-indigo-600' : 'border-gray-300 bg-white'"
+                  class="w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 mt-0.5"
+                >
+                  <span v-if="printScope === 'all_variants'" class="w-1.5 h-1.5 rounded-full bg-white"></span>
+                </span>
+                <div class="min-w-0">
+                  <div class="font-bold text-gray-900">
+                    Xuất toàn bộ {{ examData.variants.length }} mã đề
+                    (Mã {{ examData.variants[0]?.code }} – Mã {{ examData.variants[examData.variants.length - 1]?.code }})
+                  </div>
+                  <div class="text-xs text-gray-500 mt-0.5">
+                    Mỗi mã đề đầy đủ {{ examData.questionsPerVariant }} câu hỏi và tự động ngắt sang trang mới.
+                  </div>
+                </div>
+              </button>
+
+              <button
+                v-if="activeVariantCode"
+                type="button"
+                @click="printScope = 'current_variant'"
+                :class="
+                  printScope === 'current_variant'
+                    ? 'border-indigo-500 bg-indigo-50/70 ring-1 ring-indigo-500/30'
+                    : 'border-gray-200 bg-white hover:bg-gray-50'
+                "
+                class="p-3 rounded-xl border text-left flex items-start gap-3 transition-all cursor-pointer"
+              >
+                <span
+                  :class="printScope === 'current_variant' ? 'border-indigo-600 bg-indigo-600' : 'border-gray-300 bg-white'"
+                  class="w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 mt-0.5"
+                >
+                  <span v-if="printScope === 'current_variant'" class="w-1.5 h-1.5 rounded-full bg-white"></span>
+                </span>
+                <div class="min-w-0">
+                  <div class="font-bold text-gray-900">
+                    Chỉ xuất Mã đề đang xem (Mã đề {{ activeVariantCode }})
+                  </div>
+                  <div class="text-xs text-gray-500 mt-0.5">
+                    Xuất đầy đủ {{ displayedQuestions.length }} câu hỏi theo đúng thứ tự của Mã đề {{ activeVariantCode }}.
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                @click="printScope = 'pool'"
+                :class="
+                  printScope === 'pool'
+                    ? 'border-indigo-500 bg-indigo-50/70 ring-1 ring-indigo-500/30'
+                    : 'border-gray-200 bg-white hover:bg-gray-50'
+                "
+                class="p-3 rounded-xl border text-left flex items-start gap-3 transition-all cursor-pointer"
+              >
+                <span
+                  :class="printScope === 'pool' ? 'border-indigo-600 bg-indigo-600' : 'border-gray-300 bg-white'"
+                  class="w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 mt-0.5"
+                >
+                  <span v-if="printScope === 'pool'" class="w-1.5 h-1.5 rounded-full bg-white"></span>
+                </span>
+                <div class="min-w-0">
+                  <div class="font-bold text-gray-900">
+                    Xuất toàn bộ kho câu hỏi gốc ({{ examData.questions.length }} câu)
+                  </div>
+                  <div class="text-xs text-gray-500 mt-0.5">
+                    Xuất toàn bộ câu hỏi nguồn dùng để sinh ra bộ {{ examData.variants.length }} mã đề này.
+                  </div>
+                </div>
+              </button>
+            </div>
+          </div>
+
+          <div
+            v-else
+            class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700"
+          >
+            <strong>Đề thi 1 mã chung ({{ examData.code }}):</strong> Hệ thống sẽ xuất đầy đủ toàn bộ
+            <strong>{{ examData.questions.length }} câu hỏi</strong> chuẩn khổ giấy A4 (tự động phân trang, không bị cắt).
+          </div>
+
+          <!-- 2. Chế độ đáp án -->
+          <div class="flex flex-col gap-2">
+            <label class="text-xs font-bold text-gray-700 uppercase tracking-wide">
+              {{ hasVariants ? '2.' : '1.' }} Định dạng hiển thị đáp án
+            </label>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                @click="printShowAnswers = false"
+                :class="
+                  !printShowAnswers
+                    ? 'border-primary bg-primary/5 ring-1 ring-primary/30'
+                    : 'border-gray-200 bg-white hover:bg-gray-50'
+                "
+                class="p-3 rounded-xl border text-left transition-all cursor-pointer"
+              >
+                <div class="font-bold text-gray-900">Bản phát cho học sinh</div>
+                <div class="text-[11px] text-gray-500 mt-0.5">
+                  Ẩn đáp án đúng, có khung Họ tên / Lớp / SBD ở đầu đề.
+                </div>
+              </button>
+              <button
+                type="button"
+                @click="printShowAnswers = true"
+                :class="
+                  printShowAnswers
+                    ? 'border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-500/30'
+                    : 'border-gray-200 bg-white hover:bg-gray-50'
+                "
+                class="p-3 rounded-xl border text-left transition-all cursor-pointer"
+              >
+                <div class="font-bold text-gray-900">Bản giáo viên (Có đáp án)</div>
+                <div class="text-[11px] text-gray-500 mt-0.5">
+                  Tô xanh và đánh dấu ✓ trực tiếp trên đáp án đúng mỗi câu.
+                </div>
+              </button>
+            </div>
+          </div>
+
+          <!-- 3. Bảng đáp án cuối đề -->
+          <label
+            class="flex items-start gap-2.5 p-3 rounded-xl border border-gray-200 bg-gray-50/70 cursor-pointer hover:bg-gray-100/70 transition-colors"
+          >
+            <input
+              v-model="printIncludeAnswerKey"
+              type="checkbox"
+              class="w-4 h-4 mt-0.5 accent-primary rounded border-gray-300 cursor-pointer shrink-0"
+            />
+            <span class="text-xs text-gray-700 leading-relaxed">
+              <strong class="text-gray-900 block">Kèm bảng đáp án ở trang cuối</strong>
+              {{
+                hasVariants && printScope === 'all_variants'
+                  ? `In bảng ma trận đáp án tổng hợp cho toàn bộ ${examData.variants.length} mã đề ở trang cuối.`
+                  : 'In bảng tóm tắt đáp án (Câu 1 → hết) gọn gàng ở trang cuối để chấm bài nhanh.'
+              }}
+            </span>
+          </label>
+        </div>
+      </template>
+    </Popup>
+
     <!-- Confirm Delete Question Popup -->
     <PopupConfirm
       v-model="isDeleteConfirmOpen"
@@ -1064,6 +1236,7 @@ import {
   type VariantOverlapStatsDto,
 } from '@/api/exam.api'
 import { rebalancePointsPreservingWeights } from '@/utils/questionParser'
+import { exportExamToPdf, type ExamPdfScope } from '@/utils/examPdfExport'
 
 const MAX_EXAM_SCORE = 10
 const lockedQuestionIds = ref<Set<number>>(new Set())
@@ -1826,8 +1999,52 @@ const resetFilters = () => {
   difficultyFilter.value = 'all'
 }
 
+const isPrintModalOpen = ref(false)
+const printScope = ref<ExamPdfScope>('all_variants')
+const printShowAnswers = ref<boolean>(false)
+const printIncludeAnswerKey = ref<boolean>(true)
+
 const handlePrintExam = () => {
-  window.print()
+  if (examData.value.questions.length === 0) {
+    showToast('warning', 'Không có câu hỏi', 'Đề thi chưa có câu hỏi nào để xuất PDF!')
+    return
+  }
+  printScope.value = hasVariants.value
+    ? activeVariantCode.value
+      ? 'all_variants'
+      : 'pool'
+    : 'pool'
+  printShowAnswers.value = showAnswerKey.value
+  printIncludeAnswerKey.value = true
+  isPrintModalOpen.value = true
+}
+
+const executePrintExam = () => {
+  const activeVariant =
+    selectedVariantKey.value !== 'all'
+      ? examData.value.variants.find((v) => String(v.id) === selectedVariantKey.value)
+      : null
+
+  const ok = exportExamToPdf({
+    examCode: examData.value.code,
+    examName: examData.value.nameExam,
+    subjectName: examData.value.nameSubject,
+    durationText: examData.value.time,
+    createdAt: examData.value.createdAt,
+    totalScore: totalExamScore.value,
+    questions: examData.value.questions,
+    variants: examData.value.variants,
+    scope: hasVariants.value ? printScope.value : 'pool',
+    activeVariantId: activeVariant?.id ?? null,
+    showCorrectAnswers: printShowAnswers.value,
+    includeAnswerKeyTable: printIncludeAnswerKey.value,
+  })
+
+  if (!ok) {
+    showToast('error', 'Không thể xuất PDF', 'Trình duyệt không hỗ trợ tạo bản in. Vui lòng thử lại.')
+    return
+  }
+  isPrintModalOpen.value = false
 }
 
 const handlePublishExam = async () => {

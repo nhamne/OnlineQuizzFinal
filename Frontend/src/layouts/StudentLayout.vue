@@ -1,9 +1,9 @@
 <template>
-  <div class="flex h-screen">
-    <Sidebar :listMenu="menu" class="hidden md:flex" />
-    <div class="flex flex-col w-full min-w-0 bg-[#f5f6fb] relative">
+  <div class="flex h-screen print-layout-root">
+    <Sidebar :listMenu="menu" class="hidden md:flex print:hidden" />
+    <div class="flex flex-col w-full min-w-0 bg-[#f5f6fb] relative print:bg-white">
       <div
-        class="px-4 py-3 sm:px-6 sm:py-4 lg:px-8 lg:py-6 bg-white shadow-lg flex items-center justify-between gap-3 shrink-0 relative z-20"
+        class="px-4 py-3 sm:px-6 sm:py-4 lg:px-8 lg:py-6 bg-white shadow-lg flex items-center justify-between gap-3 shrink-0 relative z-20 print:hidden"
       >
         <div class="flex items-center gap-2 sm:gap-3 min-w-0">
           <button
