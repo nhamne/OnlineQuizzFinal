@@ -1,6 +1,7 @@
 const prisma = require("../config/db");
 const ApiError = require("../helpers/apiError");
 const { formatDateTimeVN } = require("../helpers/dateFormat");
+const { normalizeUserMediaUrl } = require("./cloudStorage.service");
 
 const VALID_PERIODS = new Set(["session", "week", "month", "all"]);
 const VALID_SORT_BY = new Set(["score", "completed"]);
@@ -60,7 +61,7 @@ const aggregateAndRankParticipants = (
     if (!sid) continue;
 
     const score = Number(p.score ?? 0);
-    const durMin = computeDurationMinutes(p.started_at, p.submitted_at);
+    const durMin = computeDurationMinutes(p.start_at || p.started_at, p.submitted_at);
     const submittedMs = p.submitted_at ? p.submitted_at.getTime() : 0;
 
     let acc = byStudent.get(sid);
@@ -69,7 +70,7 @@ const aggregateAndRankParticipants = (
         studentId: sid,
         name: formatStudentName(p.users),
         ...(includeEmail ? { email: p.users?.email || "" } : {}),
-        avatarUrl: p.users?.avatar_url || null,
+        avatarUrl: normalizeUserMediaUrl(p.users?.avatar_url),
         completedExams: 0,
         sessionIds: new Set(),
         totalScore: 0,
@@ -287,7 +288,7 @@ const getStudentLeaderboard = async (studentId, query = {}) => {
       session_id: true,
       student_id: true,
       score: true,
-      started_at: true,
+      start_at: true,
       submitted_at: true,
       users: {
         select: { id: true, first_name: true, last_name: true, avatar_url: true },
@@ -402,7 +403,7 @@ const getTeacherLeaderboard = async (teacherId, query = {}) => {
       session_id: true,
       student_id: true,
       score: true,
-      started_at: true,
+      start_at: true,
       submitted_at: true,
       users: {
         select: { id: true, first_name: true, last_name: true, email: true, avatar_url: true },
