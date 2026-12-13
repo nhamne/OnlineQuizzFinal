@@ -94,6 +94,23 @@ const updateExam = async (req, res) => {
   }
 };
 
+const generateExamVariants = async (req, res) => {
+  try {
+    const exam = await examService.generateVariantsForExam(
+      req.params.id,
+      req.body,
+      req.user.userID,
+    );
+    res.status(200).json({
+      success: true,
+      message: `Đã sinh thành công ${exam.variants?.length || exam.variantCount} mã đề!`,
+      data: exam,
+    });
+  } catch (error) {
+    handleControllerError(res, error);
+  }
+};
+
 const deleteExam = async (req, res) => {
   try {
     const result = await examService.deleteExam(req.params.id, req.user.userID);
@@ -177,6 +194,7 @@ module.exports = {
   parseExamFile,
   getParseExamJobStatus,
   updateExam,
+  generateExamVariants,
   deleteExam,
   bulkDeleteExams,
   duplicateExam,

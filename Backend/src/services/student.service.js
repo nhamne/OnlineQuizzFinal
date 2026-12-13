@@ -4,14 +4,32 @@ const { formatDateTimeVN, formatDateVN } = require("../helpers/dateFormat");
 const integrityService = require("./integrityTimeline.service");
 const { ensureExamVariantsSchema } = require("../helpers/examVariantSchema");
 
+const parseVariantQuestionIds = (raw) => {
+  if (Array.isArray(raw)) {
+    return raw.map(Number).filter((id) => Number.isInteger(id) && id > 0);
+  }
+  if (typeof raw === "string") {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.map(Number).filter((id) => Number.isInteger(id) && id > 0);
+      }
+    } catch {
+      return [];
+    }
+  }
+  return [];
+};
+
 const resolveParticipantQuestions = (exam, variant) => {
   const allQuestions = exam?.questions || [];
-  if (!variant || !Array.isArray(variant.question_ids) || variant.question_ids.length === 0) {
+  const variantIds = parseVariantQuestionIds(variant?.question_ids);
+  if (!variant || variantIds.length === 0) {
     return allQuestions;
   }
   const questionMap = new Map(allQuestions.map((q) => [q.id, q]));
-  const picked = variant.question_ids
-    .map((id) => questionMap.get(Number(id)))
+  const picked = variantIds
+    .map((id) => questionMap.get(id))
     .filter(Boolean);
   return picked.length > 0 ? picked : allQuestions;
 };
@@ -556,17 +574,53 @@ const startOrResumeSession = async (studentId, sessionId, passwordInput = "") =>
     }
   }
 
-  // Phân phát mã đề không trùng lặp theo thứ tự lượt vào thi (đảm bảo 60 học sinh → 60 mã đề khác nhau)
+  // Phân phát mã đề cân bằng tuyệt đối (Least-Used Balanced Assignment):
+  // Đếm số thí sinh hiện đang giữ mỗi mã đề trong ca thi này -> luôn phát mã đề có ít người dùng nhất.
+  // Đảm bảo: 2 mã đề chia đều 50/50 kể cả sau khi reset lượt thi; 60 học sinh với 60 mã -> 60 mã khác nhau;
+  // nếu học sinh thi lại (lượt 2+) sẽ ưu tiên mã đề khác lượt trước.
   let assignedVariant = participant.exam_variants || null;
   if (examVariants.length > 0 && !assignedVariant) {
-    const rank = await prisma.exam_participants.count({
-      where: { session_id: session.id, id: { lt: participant.id } },
+    const usageRows = await prisma.exam_participants.groupBy({
+      by: ["variant_id"],
+      where: {
+        session_id: session.id,
+        variant_id: { not: null },
+        id: { not: participant.id },
+      },
+      _count: { id: true },
     });
+    const usageCountByVariantId = new Map(
+      usageRows.map((row) => [Number(row.variant_id), Number(row._count?.id || 0)]),
+    );
+
+    const previousVariantIds = new Set(
+      (session.exam_participants || [])
+        .filter((p) => p.id !== participant.id && p.variant_id)
+        .map((p) => Number(p.variant_id)),
+    );
+
     const shuffledVariants = seededShuffleArray(
       examVariants,
       session.id * 7919 + session.exams.id * 31,
     );
-    assignedVariant = shuffledVariants[rank % shuffledVariants.length];
+
+    const freshCandidates =
+      examVariants.length > 1
+        ? shuffledVariants.filter((v) => !previousVariantIds.has(v.id))
+        : shuffledVariants;
+    const candidatePool = freshCandidates.length > 0 ? freshCandidates : shuffledVariants;
+
+    assignedVariant = candidatePool[0];
+    let minUsage = usageCountByVariantId.get(assignedVariant.id) || 0;
+    for (let i = 1; i < candidatePool.length; i++) {
+      const candidate = candidatePool[i];
+      const count = usageCountByVariantId.get(candidate.id) || 0;
+      if (count < minUsage) {
+        minUsage = count;
+        assignedVariant = candidate;
+      }
+    }
+
     await prisma.exam_participants.update({
       where: { id: participant.id },
       data: { variant_id: assignedVariant.id },
@@ -626,7 +680,9 @@ const startOrResumeSession = async (studentId, sessionId, passwordInput = "") =>
     };
   });
 
-  if (session.is_shuffled) {
+  // Chỉ đảo thứ tự câu hỏi khi đề thi là 1 đề chung duy nhất;
+  // nếu đề đã có mã đề riêng (101, 102...) thì giữ nguyên đúng thứ tự câu của mã đề để khớp bảng đáp án.
+  if (session.is_shuffled && !assignedVariant) {
     questions = seededShuffleArray(questions, participant.id * 2654435761);
   }
 
@@ -702,9 +758,8 @@ const saveParticipantAnswer = async (studentId, participantId, questionId, answe
   // Ghi nhận lịch sử chọn / đổi đáp án (bỏ qua nếu bấm lại đúng đáp án đang chọn)
   if (previousAnswerId !== aid) {
     try {
-      const variantQuestionIds = Array.isArray(participant.exam_variants?.question_ids)
-        ? participant.exam_variants.question_ids.map(Number)
-        : null;
+      const parsedVariantIds = parseVariantQuestionIds(participant.exam_variants?.question_ids);
+      const variantQuestionIds = parsedVariantIds.length > 0 ? parsedVariantIds : null;
       const examId = participant.exam_sessions?.exam_id;
       const [examQuestions, questionDetail] = await Promise.all([
         variantQuestionIds
@@ -1024,11 +1079,16 @@ const submitParticipantExam = async (
     }
   }
 
-  let finalScore = Number(Math.min(10, totalScore).toFixed(2));
+  const maxPossibleScore = questions.reduce((sum, q) => sum + Number(q.points ?? 0), 0);
+  const isStandardTenScale = maxPossibleScore <= 10.5;
+  let finalScore = Number(
+    (isStandardTenScale ? Math.min(10, totalScore) : totalScore).toFixed(2),
+  );
   if (
     questions.length > 0 &&
     correctCount === questions.length &&
-    Math.abs(10 - finalScore) <= 0.1
+    isStandardTenScale &&
+    Math.abs(10 - maxPossibleScore) <= 0.5
   ) {
     finalScore = 10;
   }

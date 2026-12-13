@@ -64,6 +64,7 @@ export interface SessionStudentDto {
 }
 
 export interface SessionDetailDto extends SessionItemDto {
+  variantDistribution?: { code: string; count: number }[]
   students: SessionStudentDto[]
   stats: {
     totalStudents: number

@@ -104,6 +104,10 @@ const getSessionsByTeacher = async (teacherId) => {
           questions_per_variant: true,
           category_id: true,
           categories: { select: { id: true, name: true } },
+          exam_variants: {
+            orderBy: { id: "asc" },
+            select: { id: true, variant_code: true },
+          },
           _count: { select: { questions: true } },
         },
       },
@@ -597,6 +601,10 @@ const getSessionDetail = async (sessionId, teacherId) => {
           questions_per_variant: true,
           category_id: true,
           categories: { select: { id: true, name: true } },
+          exam_variants: {
+            orderBy: { id: "asc" },
+            select: { id: true, variant_code: true },
+          },
           _count: { select: { questions: true } },
         },
       },
@@ -711,8 +719,22 @@ const getSessionDetail = async (sessionId, teacherId) => {
   const submittedStudents = students.filter((s) => s.status === "Đã nộp bài").length;
   const activeStudents = students.filter((s) => s.status === "Đang làm").length;
 
+  const examVariantCodes = (session.exams?.exam_variants || []).map((v) => v.variant_code);
+  const variantCountMap = new Map(examVariantCodes.map((code) => [code, 0]));
+  for (const st of students) {
+    if (st.variantCode) {
+      variantCountMap.set(st.variantCode, (variantCountMap.get(st.variantCode) || 0) + 1);
+    }
+  }
+  const variantDistribution = Array.from(variantCountMap.entries()).map(([code, count]) => ({
+    code,
+    count,
+  }));
+
   return {
     ...base,
+    variantCount: Math.max(base.variantCount || 1, examVariantCodes.length || 1),
+    variantDistribution,
     students,
     stats: {
       totalStudents: students.length,

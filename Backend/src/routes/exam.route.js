@@ -15,6 +15,7 @@ router.post("/parse-file", examController.parseExamFile);
 router.post("/from-bank", examController.createExamFromBank);
 router.post("/bulk-delete", examController.bulkDeleteExams);
 router.post("/:id/duplicate", examController.duplicateExam);
+router.post("/:id/variants", examController.generateExamVariants);
 router.put("/:id", examController.updateExam);
 router.delete("/:id", examController.deleteExam);
 

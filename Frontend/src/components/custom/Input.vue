@@ -16,6 +16,7 @@
         :placeholder="placeholder"
         v-model="modelValue"
         @blur="isTouched = true"
+        @wheel="handleNumberWheel"
         class="outline-none w-full"
       />
 
@@ -69,6 +70,11 @@ const props = defineProps({
 })
 
 const modelValue = defineModel()
+const handleNumberWheel = (event: WheelEvent) => {
+  if (props.type === 'number') {
+    ;(event.target as HTMLInputElement | null)?.blur()
+  }
+}
 const isEmpty = computed(() => {
   return props.variant === 'required' && isTouched.value && !modelValue.value
 })

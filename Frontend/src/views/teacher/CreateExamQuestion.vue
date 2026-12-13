@@ -162,13 +162,39 @@
               <label class="text-xs font-bold text-gray-700 block mb-1.5">
                 Số mã đề <span class="text-red-500">*</span>
               </label>
-              <Input
-                v-model="variantCount"
-                type="number"
-                placeholder="1"
-                icon="copy"
-                class="w-full"
-              />
+              <div
+                class="mt-2 h-[42px] px-2 border border-gray-300 rounded-lg bg-primary/5 flex items-center gap-1.5 focus-within:border-blue-500 focus-within:shadow-[0_0_0_3px_rgba(59,130,246,0.1)] transition-all"
+              >
+                <Icon name="copy" size="18" color="gray" class="shrink-0 ml-1" />
+                <button
+                  type="button"
+                  @click="adjustVariantCount(-1)"
+                  :disabled="normalizedVariantCount <= 1"
+                  class="w-7 h-7 rounded-md bg-white border border-gray-200 text-gray-700 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-sm flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                  title="Giảm 1 mã đề"
+                >
+                  −
+                </button>
+                <input
+                  v-model.number="variantCount"
+                  type="number"
+                  min="1"
+                  :max="MAX_VARIANT_COUNT"
+                  step="1"
+                  placeholder="1"
+                  @wheel.prevent
+                  class="outline-none w-full min-w-0 text-center font-bold text-gray-800 bg-transparent [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                />
+                <button
+                  type="button"
+                  @click="adjustVariantCount(1)"
+                  :disabled="normalizedVariantCount >= MAX_VARIANT_COUNT"
+                  class="w-7 h-7 rounded-md bg-white border border-gray-200 text-gray-700 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-sm flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                  title="Tăng 1 mã đề"
+                >
+                  +
+                </button>
+              </div>
             </div>
           </div>
 
@@ -737,6 +763,12 @@ const normalizedVariantCount = computed(() => {
   return Number.isInteger(n) ? n : 0
 })
 
+const adjustVariantCount = (delta: number) => {
+  const current = Number.isInteger(Number(variantCount.value)) ? Number(variantCount.value) : 1
+  const next = Math.max(1, Math.min(MAX_VARIANT_COUNT, current + delta))
+  variantCount.value = next
+}
+
 const binomialCapped = (n: number, k: number, cap = 1_000_000) => {
   if (k < 0 || k > n) return 0
   if (k === 0 || k === n) return 1
@@ -1074,13 +1106,14 @@ const submitExamFromBank = async (isPublic: boolean) => {
     })
 
     isOpenPreview.value = false
+    const createdVariantCount = Number(created?.variantCount || parsedVariantCount)
     const overlapSuffix =
-      parsedVariantCount > 1 && created?.overlapStats
+      createdVariantCount > 1 && created?.overlapStats
         ? ` • Trùng TB: ${created.overlapStats.avgOverlapPercent}%`
         : ''
     const variantDesc =
-      parsedVariantCount > 1
-        ? ` gồm ${parsedVariantCount} mã đề (${grandTotal.value} câu/mã${overlapSuffix})`
+      createdVariantCount > 1
+        ? ` gồm ${createdVariantCount} mã đề (${grandTotal.value} câu/mã${overlapSuffix})`
         : ` gồm ${grandTotal.value} câu hỏi`
     showToast(
       'success',
@@ -1090,7 +1123,11 @@ const submitExamFromBank = async (isPublic: boolean) => {
         : `Đã lưu bản nháp đề thi '${nameExam.value}'${variantDesc}!`,
     )
     setTimeout(() => {
-      router.push('/teacher/exam-manage')
+      if (created?.id) {
+        router.push(`/teacher/exam-manage/${created.id}`)
+      } else {
+        router.push('/teacher/exam-manage')
+      }
     }, 900)
   } catch (error: any) {
     showToast('warning', 'Tạo đề thất bại', error.message || 'Không thể tạo đề thi từ ngân hàng')

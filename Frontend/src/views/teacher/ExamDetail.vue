@@ -82,7 +82,7 @@
             <span
               class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-gray-100 text-gray-600 border border-gray-200/60 font-mono"
             >
-              Mã bộ đề: {{ examData.code }}
+              {{ hasVariants ? 'Mã bộ đề' : 'Mã đề' }}: {{ examData.code }}
             </span>
 
             <span
@@ -91,6 +91,13 @@
             >
               <Icon name="copy" size="13" />
               <span>{{ examData.variants.length }} mã đề</span>
+            </span>
+
+            <span
+              v-else
+              class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200/70"
+            >
+              <span>1 đề chung</span>
             </span>
           </div>
 
@@ -149,6 +156,15 @@
 
         <!-- Right: Teacher Quick Action Buttons (View Mode Only) -->
         <div class="shrink-0 flex flex-wrap items-center gap-2.5 self-start lg:self-center no-print">
+          <Button
+            v-if="!hasVariants && examData.questions.length >= 2"
+            variant="secondary"
+            icon="copy"
+            customClass="h-10 px-4 text-xs sm:text-sm rounded-xl cursor-pointer border-indigo-200 text-indigo-700 hover:bg-indigo-50"
+            @click="openGenerateVariantsModal"
+          >
+            Sinh nhiều mã đề
+          </Button>
           <Button
             variant="secondary"
             icon="download"
@@ -319,6 +335,66 @@
               </button>
             </div>
           </div>
+
+          <!-- Dải nút chọn nhanh tất cả các mã đề (hiện trực quan để giáo viên thấy rõ toàn bộ mã đề đã tạo) -->
+          <div class="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-indigo-200/60 no-print">
+            <span class="text-[11px] font-semibold text-indigo-800/80 mr-1">
+              Danh sách mã đề:
+            </span>
+            <button
+              v-for="v in quickVariantPills"
+              :key="v.id"
+              type="button"
+              @click="selectedVariantKey = String(v.id)"
+              :class="
+                selectedVariantKey === String(v.id)
+                  ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs font-bold'
+                  : 'bg-white text-indigo-800 border-indigo-200 hover:bg-indigo-100/70 font-semibold'
+              "
+              class="px-2.5 py-1 rounded-lg border text-xs font-mono transition-all cursor-pointer"
+            >
+              Mã {{ v.code }}
+            </button>
+            <span
+              v-if="hiddenVariantPillCount > 0"
+              class="px-2 py-1 text-[11px] font-medium text-indigo-700/80"
+            >
+              +{{ hiddenVariantPillCount }} mã khác (chọn ở ô thả xuống)
+            </span>
+            <button
+              type="button"
+              @click="selectedVariantKey = 'all'"
+              :class="
+                selectedVariantKey === 'all'
+                  ? 'bg-slate-800 text-white border-slate-800 shadow-xs font-bold'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100 font-medium'
+              "
+              class="px-2.5 py-1 rounded-lg border text-xs transition-all cursor-pointer ml-auto"
+            >
+              Kho gốc ({{ examData.questions.length }} câu)
+            </button>
+          </div>
+        </div>
+
+        <!-- Cảnh báo đồng bộ nếu đề khai báo > 1 mã nhưng chưa có bản ghi mã đề -->
+        <div
+          v-else-if="!hasVariants && examData.variantCount > 1 && !isEditMode"
+          class="bg-amber-50/80 rounded-2xl border border-amber-200 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 no-print"
+        >
+          <div class="flex items-start gap-2.5 text-xs text-amber-900">
+            <Icon name="alert" size="18" class="text-amber-600 shrink-0 mt-0.5" />
+            <span>
+              Đề thi này được khai báo <strong>{{ examData.variantCount }} mã đề</strong> nhưng chưa có danh sách mã đề chi tiết. Bạn có thể sinh lại ngay bây giờ.
+            </span>
+          </div>
+          <Button
+            variant="primary"
+            icon="copy"
+            customClass="h-9 px-4 text-xs rounded-xl cursor-pointer shrink-0"
+            @click="openGenerateVariantsModal"
+          >
+            Sinh {{ examData.variantCount }} mã đề ngay
+          </Button>
         </div>
 
         <!-- Ghi chú đồng bộ khi chỉnh sửa bộ đề nhiều mã -->
@@ -887,6 +963,64 @@
       </template>
     </Popup>
 
+    <!-- Modal Sinh nhiều mã đề từ đề thi hiện tại -->
+    <Popup
+      v-model="isGenerateVariantsOpen"
+      title="Sinh nhiều mã đề từ đề thi"
+      desc="Hệ thống sẽ trộn thứ tự câu hỏi tạo các mã đề riêng (101, 102...) và tự động phân phối đều cho học sinh khi mở ca thi."
+      icon="copy"
+      width="500px"
+      btnCancelText="Hủy"
+      :btnAcceptText="isGeneratingVariants ? 'Đang sinh mã đề...' : 'Sinh mã đề ngay'"
+      btnAcceptIcon="copy"
+      @accept="handleGenerateVariants"
+      @cancel="isGenerateVariantsOpen = false"
+    >
+      <template #custom-body>
+        <div class="p-5 flex flex-col gap-4">
+          <div>
+            <label class="block text-xs font-bold text-gray-700 mb-2">
+              Số lượng mã đề muốn tạo (2 – 200) <span class="text-red-500">*</span>
+            </label>
+            <div
+              class="h-11 px-2 border border-gray-300 rounded-xl bg-gray-50/70 flex items-center gap-2 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15"
+            >
+              <button
+                type="button"
+                @click="generateVariantCount = Math.max(2, (Number(generateVariantCount) || 2) - 1)"
+                :disabled="Number(generateVariantCount) <= 2"
+                class="w-8 h-8 rounded-lg bg-white border border-gray-200 text-gray-700 hover:bg-gray-100 disabled:opacity-40 font-bold text-sm flex items-center justify-center cursor-pointer"
+              >
+                −
+              </button>
+              <input
+                v-model.number="generateVariantCount"
+                type="number"
+                min="2"
+                max="200"
+                step="1"
+                @wheel.prevent
+                class="outline-none w-full text-center font-bold text-base text-gray-900 bg-transparent [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+              />
+              <button
+                type="button"
+                @click="generateVariantCount = Math.min(200, (Number(generateVariantCount) || 2) + 1)"
+                :disabled="Number(generateVariantCount) >= 200"
+                class="w-8 h-8 rounded-lg bg-white border border-gray-200 text-gray-700 hover:bg-gray-100 disabled:opacity-40 font-bold text-sm flex items-center justify-center cursor-pointer"
+              >
+                +
+              </button>
+            </div>
+          </div>
+          <div class="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-200/70 text-xs text-indigo-900 leading-relaxed">
+            <strong>Dự kiến tạo {{ Math.max(2, Math.min(200, Number(generateVariantCount) || 2)) }} mã đề</strong>
+            (Mã 101 – Mã {{ 100 + Math.max(2, Math.min(200, Number(generateVariantCount) || 2)) }}) từ
+            <strong>{{ examData.questions.length }} câu hỏi</strong> hiện có. Mỗi mã đề có thứ tự câu hỏi khác nhau hoàn toàn và có bảng đáp án riêng.
+          </div>
+        </div>
+      </template>
+    </Popup>
+
     <!-- Confirm Delete Question Popup -->
     <PopupConfirm
       v-model="isDeleteConfirmOpen"
@@ -920,6 +1054,7 @@ import Popup from '@/components/custom/Popup.vue'
 import PopupConfirm from '@/components/custom/PopupConfirm.vue'
 import ToastMessage from '@/components/custom/ToastMessage.vue'
 import {
+  generateExamVariantsApi,
   getExamBankMatrixApi,
   getExamDetailApi,
   updateExamApi,
@@ -1083,6 +1218,19 @@ const mapDtoToExamMeta = (dto: ExamDetailDto): ExamMeta => ({
   })),
 })
 
+const syncSelectedVariantKey = () => {
+  if (examData.value.variants.length <= 1) {
+    selectedVariantKey.value = 'all'
+    return
+  }
+  const exists =
+    selectedVariantKey.value === 'all' ||
+    examData.value.variants.some((v) => String(v.id) === selectedVariantKey.value)
+  if (!exists || selectedVariantKey.value === 'all') {
+    selectedVariantKey.value = String(examData.value.variants[0]!.id)
+  }
+}
+
 const fetchExamDetail = async () => {
   const examId = Number(route.params.id)
   if (!Number.isInteger(examId) || examId <= 0) {
@@ -1181,6 +1329,56 @@ watch(
 )
 
 const hasVariants = computed(() => examData.value.variants.length > 1)
+
+const MAX_INLINE_VARIANT_PILLS = 12
+const quickVariantPills = computed(() => {
+  const all = examData.value.variants
+  if (all.length <= MAX_INLINE_VARIANT_PILLS) return all
+  const head = all.slice(0, MAX_INLINE_VARIANT_PILLS - 1)
+  const active = all.find((v) => String(v.id) === selectedVariantKey.value)
+  if (active && !head.some((v) => v.id === active.id)) {
+    return [...head, active]
+  }
+  return all.slice(0, MAX_INLINE_VARIANT_PILLS)
+})
+const hiddenVariantPillCount = computed(() =>
+  Math.max(0, examData.value.variants.length - quickVariantPills.value.length),
+)
+
+const isGenerateVariantsOpen = ref(false)
+const generateVariantCount = ref<number>(2)
+const isGeneratingVariants = ref(false)
+
+const openGenerateVariantsModal = () => {
+  generateVariantCount.value = examData.value.variantCount > 1 ? examData.value.variantCount : 2
+  isGenerateVariantsOpen.value = true
+}
+
+const handleGenerateVariants = async () => {
+  const count = Number(generateVariantCount.value)
+  if (!Number.isInteger(count) || count < 2 || count > 200) {
+    showToast('warning', 'Số mã đề không hợp lệ', 'Vui lòng nhập số nguyên từ 2 đến 200!')
+    return
+  }
+  if (isGeneratingVariants.value) return
+  isGeneratingVariants.value = true
+  try {
+    const updated = await generateExamVariantsApi(examData.value.id, count)
+    examData.value = mapDtoToExamMeta(updated)
+    selectedVariantKey.value =
+      examData.value.variants.length > 1 ? String(examData.value.variants[0]!.id) : 'all'
+    isGenerateVariantsOpen.value = false
+    showToast(
+      'success',
+      'Sinh mã đề thành công',
+      `Đã tạo ${examData.value.variants.length} mã đề (Mã ${examData.value.variants[0]?.code} – Mã ${examData.value.variants[examData.value.variants.length - 1]?.code})!`,
+    )
+  } catch (error: any) {
+    showToast('error', 'Sinh mã đề thất bại', error.message || 'Không thể sinh mã đề cho đề thi này')
+  } finally {
+    isGeneratingVariants.value = false
+  }
+}
 
 const variantFilterOptions = computed(() => [
   ...examData.value.variants.map((v) => ({
@@ -1321,6 +1519,7 @@ const saveExamInfo = async () => {
       questions: serializeQuestionsForApi(examData.value.questions),
     })
     examData.value = mapDtoToExamMeta(updated)
+    syncSelectedVariantKey()
     hasUnsavedQuestionChanges.value = false
     lockedQuestionIds.value.clear()
     startEditExamInfo()
@@ -1636,6 +1835,7 @@ const handlePublishExam = async () => {
   try {
     const updated = await updateExamApi(examData.value.id, { isPublic: true })
     examData.value = mapDtoToExamMeta(updated)
+    syncSelectedVariantKey()
     showToast('success', 'Đã xuất bản', `Đề thi "${examData.value.nameExam}" đã sẵn sàng để tổ chức ca thi!`)
   } catch (error: any) {
     showToast('error', 'Xuất bản thất bại', error.message || 'Không thể xuất bản đề thi')

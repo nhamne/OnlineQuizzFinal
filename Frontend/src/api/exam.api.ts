@@ -396,3 +396,15 @@ export const duplicateExamApi = async (id: number): Promise<ExamItemDto> => {
   const result = await parseExamResponse(response, 'Sao chép đề thi thất bại')
   return result.data
 }
+
+export const generateExamVariantsApi = async (
+  id: number,
+  variantCount: number,
+): Promise<ExamDetailDto> => {
+  const response = await fetchWithAuth(`${API_EXAM_BASE}/${id}/variants`, {
+    method: 'POST',
+    body: JSON.stringify({ variantCount }),
+  })
+  const result = await parseExamResponse(response, 'Sinh mã đề thất bại')
+  return result.data
+}

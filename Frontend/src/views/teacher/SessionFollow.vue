@@ -280,6 +280,31 @@
       </div>
 
       <div v-else class="flex-1 px-3 sm:px-4 py-4 bg-white flex flex-col gap-4 min-w-0">
+        <!-- Phân phối mã đề cho thí sinh (khi đề thi có nhiều mã đề) -->
+        <div
+          v-if="(sessionDetail.variantDistribution?.length || 0) > 1"
+          class="flex flex-wrap items-center gap-2 px-3.5 py-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200/70 text-xs"
+        >
+          <span class="font-bold text-indigo-900 inline-flex items-center gap-1.5 mr-1">
+            <Icon name="copy" size="14" class="text-indigo-600" />
+            Phân phối {{ sessionDetail.variantDistribution!.length }} mã đề:
+          </span>
+          <span
+            v-for="vd in sessionDetail.variantDistribution!.slice(0, 12)"
+            :key="vd.code"
+            class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-indigo-200 text-indigo-800 font-mono font-semibold"
+          >
+            <span>Mã {{ vd.code }}:</span>
+            <strong class="text-indigo-600">{{ vd.count }} HS</strong>
+          </span>
+          <span
+            v-if="sessionDetail.variantDistribution!.length > 12"
+            class="text-[11px] text-indigo-700/80 font-medium"
+          >
+            +{{ sessionDetail.variantDistribution!.length - 12 }} mã khác
+          </span>
+        </div>
+
         <!-- Toolbar: Bulk actions (when selected) + Search -->
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div
