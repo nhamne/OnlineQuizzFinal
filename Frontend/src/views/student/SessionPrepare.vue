@@ -94,16 +94,39 @@
         </div>
 
         <!-- Password Input (if required and not resuming) -->
+        <!-- Dùng type="text" kết hợp che ký tự CSS (-webkit-text-security) thay vì type="password"
+             để Chrome Password Manager tuyệt đối không bật popup "Lưu mật khẩu?" / "Cảnh báo lộ mật khẩu" khi vào phòng thi -->
         <div v-if="sessionDetail.hasPassword && sessionDetail.canStart && !sessionDetail.inProgressParticipantId">
           <label class="text-xs font-semibold uppercase tracking-wider text-gray-700 block mb-1">
             Mật khẩu vào phòng thi <span class="text-red-500">*</span>
           </label>
-          <Input
-            v-model="passwordInput"
-            variant="password"
-            type="password"
-            placeholder="Nhập mật khẩu do giáo viên cung cấp"
-          />
+          <div
+            class="mt-2 px-3 py-2 border border-gray-300 rounded-lg bg-primary/5 flex items-center gap-2 transition-all duration-200 focus-within:border-blue-500 focus-within:shadow-[0_0_0_3px_rgba(59,130,246,0.1),0_0_20px_rgba(59,130,246,0.15)]"
+          >
+            <input
+              v-model="passwordInput"
+              type="text"
+              name="exam-room-access-code"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="off"
+              spellcheck="false"
+              data-lpignore="true"
+              data-1p-ignore="true"
+              data-form-type="other"
+              placeholder="Nhập mật khẩu do giáo viên cung cấp"
+              :class="['outline-none w-full bg-transparent', isRoomCodeMasked ? 'room-code-masked' : '']"
+              @keyup.enter="handleEnterExam"
+            />
+            <button
+              type="button"
+              @click="isRoomCodeMasked = !isRoomCodeMasked"
+              class="text-gray-500 hover:text-gray-800 shrink-0 cursor-pointer flex items-center"
+              :title="isRoomCodeMasked ? 'Hiện mật khẩu phòng thi' : 'Ẩn mật khẩu phòng thi'"
+            >
+              <Icon :name="isRoomCodeMasked ? 'eye' : 'eye-slash'" size="20" />
+            </button>
+          </div>
         </div>
 
         <!-- Enter Exam Button -->
@@ -172,7 +195,7 @@
 import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Button from '@/components/custom/Button.vue'
-import Input from '@/components/custom/Input.vue'
+import Icon from '@/components/custom/Icon.vue'
 import ToastMessage from '@/components/custom/ToastMessage.vue'
 import {
   getStudentSessionDetailApi,
@@ -189,6 +212,7 @@ const isStarting = ref(false)
 const loadError = ref('')
 const sessionDetail = ref<StudentSessionDetailDto | null>(null)
 const passwordInput = ref('')
+const isRoomCodeMasked = ref(true)
 
 const toastState = ref({
   isOpen: false,
@@ -237,6 +261,7 @@ const handleEnterExam = async () => {
       sessionDetail.value.id,
       passwordInput.value.trim() || undefined,
     )
+    passwordInput.value = ''
     stashPrefetchedExamStart(startedData)
     router.push({
       name: 'student-take-exam',
@@ -249,3 +274,10 @@ const handleEnterExam = async () => {
   }
 }
 </script>
+
+<style scoped>
+.room-code-masked {
+  -webkit-text-security: disc;
+  text-security: disc;
+}
+</style>

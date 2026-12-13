@@ -640,16 +640,31 @@ const triggerViolation = async (
   }
 }
 
+let examReadyAt = 0
+let blurCheckTimeout: ReturnType<typeof setTimeout> | null = null
+
 const handleVisibilityChange = () => {
   if (document.hidden) {
+    if (blurCheckTimeout) {
+      clearTimeout(blurCheckTimeout)
+      blurCheckTimeout = null
+    }
     triggerViolation('Bạn vừa chuyển sang tab hoặc ẩn màn hình thi', 'tab_switch')
   }
 }
 
 const handleWindowBlur = () => {
-  if (!document.hidden && !isOpenSubmitConfirm.value) {
-    triggerViolation('Bạn vừa rời khỏi cửa sổ làm bài thi', 'window_blur')
-  }
+  if (document.hidden || isOpenSubmitConfirm.value) return
+  // Bỏ qua các thông báo hệ thống của trình duyệt xuất hiện trong 3 giây đầu lúc mới vào phòng thi
+  if (examReadyAt > 0 && Date.now() - examReadyAt < 3000) return
+
+  if (blurCheckTimeout) clearTimeout(blurCheckTimeout)
+  blurCheckTimeout = setTimeout(() => {
+    blurCheckTimeout = null
+    if (!document.hidden && !document.hasFocus() && !isOpenSubmitConfirm.value) {
+      triggerViolation('Bạn vừa rời khỏi cửa sổ làm bài thi', 'window_blur')
+    }
+  }, 250)
 }
 
 const handleWindowResize = () => {
@@ -750,6 +765,7 @@ onMounted(async () => {
     }
 
     isSplitScreenWarning.value = isSplitScreen()
+    examReadyAt = Date.now()
 
     document.addEventListener('visibilitychange', handleVisibilityChange)
     window.addEventListener('blur', handleWindowBlur)
@@ -791,6 +807,7 @@ onUnmounted(() => {
   if (timerInterval) clearInterval(timerInterval)
   if (syncInterval) clearTimeout(syncInterval)
   if (resizeCheckTimeout) clearTimeout(resizeCheckTimeout)
+  if (blurCheckTimeout) clearTimeout(blurCheckTimeout)
   document.removeEventListener('visibilitychange', handleVisibilityChange)
   window.removeEventListener('blur', handleWindowBlur)
   window.removeEventListener('resize', handleWindowResize)
