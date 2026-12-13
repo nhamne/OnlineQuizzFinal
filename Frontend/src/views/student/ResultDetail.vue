@@ -71,6 +71,26 @@
             <span class="px-2.5 py-1 rounded-lg text-xs font-mono bg-gray-100 text-gray-600">
               Mã đề: {{ resultData.examInfo.examCode }}
             </span>
+            <span
+              class="px-2.5 py-1 rounded-full text-xs font-semibold border inline-flex items-center gap-1"
+              :class="
+                (resultData.examInfo.violationCount ?? 0) > 0
+                  ? 'bg-red-50 text-red-700 border-red-200'
+                  : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+              "
+            >
+              <Icon
+                :name="(resultData.examInfo.violationCount ?? 0) > 0 ? 'warning' : 'check-shield'"
+                size="13"
+              />
+              <span>
+                {{
+                  (resultData.examInfo.violationCount ?? 0) > 0
+                    ? `Vi phạm: ${resultData.examInfo.violationCount} lần`
+                    : 'Không vi phạm'
+                }}
+              </span>
+            </span>
           </div>
 
           <h1 class="text-xl sm:text-2xl font-extrabold text-gray-900">{{ resultData.examInfo.title }}</h1>
@@ -88,14 +108,46 @@
           </div>
         </div>
 
-        <div class="px-6 py-4 rounded-2xl bg-primary/5 border border-primary/20 flex flex-col items-center justify-center shrink-0">
-          <div class="text-xs font-semibold uppercase text-gray-500">Điểm số</div>
-          <div class="text-3xl font-extrabold text-primary mt-0.5">
-            {{ resultData.examInfo.score }} <span class="text-base font-semibold text-gray-400">/ 10</span>
+        <div class="flex flex-wrap sm:flex-nowrap items-stretch gap-3 shrink-0">
+          <div
+            class="px-5 py-4 rounded-2xl border flex flex-col items-center justify-center min-w-[130px] flex-1 sm:flex-none"
+            :class="
+              (resultData.examInfo.violationCount ?? 0) > 0
+                ? 'bg-red-50/70 border-red-200'
+                : 'bg-emerald-50/60 border-emerald-200'
+            "
+          >
+            <div class="text-xs font-semibold uppercase text-gray-500">Số lần vi phạm</div>
+            <div
+              class="text-3xl font-extrabold mt-0.5 tabular-nums"
+              :class="(resultData.examInfo.violationCount ?? 0) > 0 ? 'text-red-600' : 'text-emerald-600'"
+            >
+              {{ resultData.examInfo.violationCount ?? 0 }}
+              <span class="text-sm font-semibold text-gray-400">lần</span>
+            </div>
+            <div
+              class="text-xs font-semibold mt-1"
+              :class="(resultData.examInfo.violationCount ?? 0) > 0 ? 'text-red-700' : 'text-emerald-700'"
+            >
+              {{
+                (resultData.examInfo.violationCount ?? 0) > 3
+                  ? 'Vượt giới hạn'
+                  : (resultData.examInfo.violationCount ?? 0) > 0
+                    ? 'Có cảnh báo'
+                    : 'Hợp lệ'
+              }}
+            </div>
           </div>
-          <div class="text-xs font-semibold text-gray-700 mt-1">
-            Xếp loại: {{ resultData.examInfo.grade }}
-            <template v-if="resultData.examInfo.showAnswers"> ({{ accuracyPercent }}%)</template>
+
+          <div class="px-6 py-4 rounded-2xl bg-primary/5 border border-primary/20 flex flex-col items-center justify-center min-w-[140px] flex-1 sm:flex-none">
+            <div class="text-xs font-semibold uppercase text-gray-500">Điểm số</div>
+            <div class="text-3xl font-extrabold text-primary mt-0.5">
+              {{ resultData.examInfo.score }} <span class="text-base font-semibold text-gray-400">/ 10</span>
+            </div>
+            <div class="text-xs font-semibold text-gray-700 mt-1">
+              Xếp loại: {{ resultData.examInfo.grade }}
+              <template v-if="resultData.examInfo.showAnswers"> ({{ accuracyPercent }}%)</template>
+            </div>
           </div>
         </div>
       </div>

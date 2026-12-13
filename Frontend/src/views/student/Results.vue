@@ -91,6 +91,20 @@
             </div>
 
             <div class="flex items-center gap-3 shrink-0">
+              <span
+                class="px-2.5 py-1 rounded-full text-xs font-semibold border whitespace-nowrap"
+                :class="
+                  (item.violationCount ?? 0) > 0
+                    ? 'bg-red-50 text-red-700 border-red-200'
+                    : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                "
+              >
+                {{
+                  (item.violationCount ?? 0) > 0
+                    ? `Vi phạm: ${item.violationCount} lần`
+                    : '0 vi phạm'
+                }}
+              </span>
               <button
                 type="button"
                 @click="router.push(`/student/results/${item.id}`)"

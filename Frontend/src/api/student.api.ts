@@ -138,6 +138,7 @@ export interface StudentResultsDto {
     score: number
     progress: number
     attemptNumber: number
+    violationCount?: number
     submittedAt: string
   }[]
 }

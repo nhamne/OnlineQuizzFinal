@@ -1195,6 +1195,7 @@ const getStudentResults = async (studentId) => {
       score: scoreNum,
       progress: Math.round(scoreNum * 10),
       attemptNumber: p.attempt_number ?? 1,
+      violationCount: p.violation_count ?? 0,
       submittedAt: formatDateTimeVN(p.submitted_at),
     };
   });
