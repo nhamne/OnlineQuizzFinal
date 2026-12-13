@@ -208,11 +208,82 @@ const deleteObjectFromCloud = async (key) => {
   }
 };
 
+const buildMediaProxyPath = (key) => {
+  const m = String(key || "").match(/^clean\/media\/(u\d+\/(?:avatar|cover)-[0-9a-f-]{8,64}\.(?:webp|png|jpe?g|gif))$/i);
+  return m ? `/api/users/media/${m[1]}` : null;
+};
+
+const normalizeUserMediaUrl = (url) => {
+  if (!url || typeof url !== "string") return null;
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  // Chuyển mọi URL cũ trỏ trực tiếp vào bucket Supabase private sang đường dẫn proxy an toàn /api/users/media/...
+  const cleanMediaMatch = trimmed.match(
+    /\/clean\/media\/(u\d+\/(?:avatar|cover)-[0-9a-f-]{8,64}\.(?:webp|png|jpe?g|gif))(?:[?#].*)?$/i,
+  );
+  if (cleanMediaMatch && trimmed.includes("supabase.co")) {
+    return `/api/users/media/${cleanMediaMatch[1]}`;
+  }
+  return trimmed;
+};
+
 /**
- * Trích xuất object key từ URL công khai của Cloud Storage (dùng để xóa ảnh đại diện/bìa cũ).
+ * Đọc nhị phân object từ Cloud Object Storage (dùng để proxy ảnh đại diện/bìa sạch từ bucket private).
+ */
+const getObjectBufferFromCloud = async (key) => {
+  if (!key) return null;
+  const handle = getS3Client();
+  if (!handle || !GetObjectCommand) return null;
+
+  try {
+    const resp = await handle.client.send(
+      new GetObjectCommand({
+        Bucket: handle.cfg.bucket,
+        Key: key,
+      }),
+    );
+    if (!resp?.Body) return null;
+    if (typeof resp.Body.transformToByteArray === "function") {
+      const bytes = await resp.Body.transformToByteArray();
+      return {
+        buffer: Buffer.from(bytes),
+        contentType: resp.ContentType || "image/webp",
+      };
+    }
+    const chunks = [];
+    for await (const chunk of resp.Body) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    return {
+      buffer: Buffer.concat(chunks),
+      contentType: resp.ContentType || "image/webp",
+    };
+  } catch (err) {
+    if (err?.$metadata?.httpStatusCode === 404 || err?.name === "NoSuchKey") {
+      return null;
+    }
+    console.warn(`[CloudStorage] Không thể đọc object ${key}:`, err?.message || err);
+    return null;
+  }
+};
+
+/**
+ * Trích xuất object key từ URL công khai hoặc proxy path của Cloud Storage (dùng để xóa ảnh đại diện/bìa cũ).
  */
 const extractCloudKeyFromPublicUrl = (url) => {
   if (!url || typeof url !== "string") return null;
+  const proxyMatch = url.match(
+    /\/api\/users\/media\/(u\d+\/(?:avatar|cover)-[0-9a-f-]{8,64}\.(?:webp|png|jpe?g|gif))(?:[?#].*)?$/i,
+  );
+  if (proxyMatch) {
+    return `clean/media/${proxyMatch[1]}`;
+  }
+  const cleanMatch = url.match(
+    /\/(clean\/media\/u\d+\/(?:avatar|cover)-[0-9a-f-]{8,64}\.(?:webp|png|jpe?g|gif))(?:[?#].*)?$/i,
+  );
+  if (cleanMatch) {
+    return cleanMatch[1];
+  }
   const cfg = getStorageConfig();
   if (!cfg.publicUrl || !url.startsWith(`${cfg.publicUrl}/`)) return null;
   return url.slice(cfg.publicUrl.length + 1) || null;
@@ -332,7 +403,10 @@ module.exports = {
   isCloudStorageConfigured,
   buildExamObjectKey,
   buildUserMediaObjectKey,
+  buildMediaProxyPath,
+  normalizeUserMediaUrl,
   uploadBufferToCloud,
+  getObjectBufferFromCloud,
   deleteObjectFromCloud,
   extractCloudKeyFromPublicUrl,
   createSignedDownloadUrl,

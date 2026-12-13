@@ -5,6 +5,13 @@ const API_USER_BASE = `${API_ORIGIN}/api/users`
 
 export const resolveMediaUrl = (url?: string | null): string => {
   if (!url) return ''
+  // Tự động chuyển URL cũ trỏ vào bucket Supabase private sang endpoint proxy an toàn trên API
+  const legacySupabaseMatch = url.match(
+    /\/clean\/media\/(u\d+\/(?:avatar|cover)-[0-9a-f-]{8,64}\.(?:webp|png|jpe?g|gif))(?:[?#].*)?$/i,
+  )
+  if (legacySupabaseMatch && url.includes('supabase.co')) {
+    return `${API_ORIGIN}/api/users/media/${legacySupabaseMatch[1]}`
+  }
   if (/^https?:\/\//i.test(url) || url.startsWith('data:')) return url
   return `${API_ORIGIN}${url.startsWith('/') ? '' : '/'}${url}`
 }

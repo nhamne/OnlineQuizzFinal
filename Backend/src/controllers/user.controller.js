@@ -2,6 +2,7 @@ const userService = require("../services/user.service");
 const authService = require("../services/auth.service");
 const announcementService = require("../services/announcement.service");
 const notificationService = require("../services/notification.service");
+const { getObjectBufferFromCloud } = require("../services/cloudStorage.service");
 const { writeAuditLog } = require("../services/auditLog.service");
 const ApiError = require("../helpers/apiError");
 
@@ -60,6 +61,47 @@ const changePassword = async (req, res) => {
     res.status(200).json({ success: true, message: result.message });
   } catch (error) {
     handleControllerError(res, error);
+  }
+};
+
+const MEDIA_EXT_TO_MIME = {
+  webp: "image/webp",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+};
+
+const serveUserMedia = async (req, res) => {
+  try {
+    const userFolder = String(req.params?.userFolder || "").trim();
+    const fileName = String(req.params?.fileName || "").trim();
+    if (
+      !/^u\d{1,10}$/.test(userFolder) ||
+      !/^(?:avatar|cover)-[0-9a-f-]{8,64}\.(?:webp|png|jpe?g|gif)$/i.test(fileName)
+    ) {
+      return res.status(404).end();
+    }
+
+    const objectKey = `clean/media/${userFolder}/${fileName}`;
+    const found = await getObjectBufferFromCloud(objectKey);
+    if (!found || !found.buffer) {
+      return res.status(404).end();
+    }
+
+    const ext = fileName.split(".").pop()?.toLowerCase() || "webp";
+    const safeMime = MEDIA_EXT_TO_MIME[ext] || "image/webp";
+
+    res.setHeader("Content-Type", safeMime);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    res.removeHeader("Pragma");
+    res.removeHeader("Expires");
+    return res.status(200).send(found.buffer);
+  } catch (error) {
+    console.error("[UserMedia] Lỗi trả ảnh người dùng:", error?.message || error);
+    return res.status(500).end();
   }
 };
 
@@ -170,6 +212,7 @@ module.exports = {
   getProfile,
   updateProfile,
   changePassword,
+  serveUserMedia,
   updateMedia,
   getMyNotices,
   markMyNoticesRead,

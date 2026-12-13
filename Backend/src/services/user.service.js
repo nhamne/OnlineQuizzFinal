@@ -14,6 +14,8 @@ const { inspectAndSanitizeImageBuffer } = require("../helpers/deepFileValidator"
 const { scanUploadedBuffer } = require("./malwareScan.service");
 const {
   buildUserMediaObjectKey,
+  buildMediaProxyPath,
+  normalizeUserMediaUrl,
   uploadBufferToCloud,
   deleteObjectFromCloud,
   extractCloudKeyFromPublicUrl,
@@ -62,8 +64,8 @@ const formatProfile = (user) => ({
   role: user.role || "student",
   birthday: user.birthday ? user.birthday.toISOString().slice(0, 10) : null,
   gender: user.gender || "male",
-  avatar_url: user.avatar_url || null,
-  cover_url: user.cover_url || null,
+  avatar_url: normalizeUserMediaUrl(user.avatar_url),
+  cover_url: normalizeUserMediaUrl(user.cover_url),
   is_active: user.is_active !== false,
   created_at: user.created_at ? user.created_at.toISOString() : null,
   ...buildUserSecurityMeta(user),
@@ -275,24 +277,33 @@ const updateUserMedia = async (userId, type, imageData, req = null) => {
     );
   }
 
-  // 3. Ưu tiên lưu file ảnh sạch lên Cloud Object Storage (Cloudflare R2 / S3) tách biệt hoàn toàn khỏi DB và App Server
+  // 3. Ưu tiên lưu file ảnh sạch lên Cloud Object Storage (Supabase Storage / Cloudflare R2 / S3)
+  // và phát qua proxy /api/users/media/... để bucket vẫn giữ trạng thái Private an toàn cho file đề thi.
   let storedUrl;
   const storageCfg = getStorageConfig();
-  if (storageCfg.configured && storageCfg.publicUrl) {
+  if (storageCfg.configured) {
     const outExt = cleanMime === "image/webp" ? "webp" : ext;
     const objectKey = buildUserMediaObjectKey(id, type, outExt);
-    const uploaded = await uploadBufferToCloud({
-      key: objectKey,
-      buffer: cleanBuffer,
-      contentType: cleanMime,
-      isInlineMedia: true,
-      metadata: {
-        zone: "clean",
-        mediaType: type,
-        userId: id,
-      },
-    });
-    storedUrl = uploaded.publicUrl;
+    try {
+      await uploadBufferToCloud({
+        key: objectKey,
+        buffer: cleanBuffer,
+        contentType: cleanMime,
+        isInlineMedia: true,
+        metadata: {
+          zone: "clean",
+          mediaType: type,
+          userId: id,
+        },
+      });
+    } catch (uploadErr) {
+      console.error("[UserMedia] Lỗi tải ảnh lên Cloud Storage:", uploadErr?.message || uploadErr);
+      throw new ApiError(
+        502,
+        "Không thể lưu ảnh lên Cloud Storage. Vui lòng thử lại sau giây lát.",
+      );
+    }
+    storedUrl = buildMediaProxyPath(objectKey) || `${storageCfg.publicUrl}/${objectKey}`;
   } else {
     // Fallback an toàn khi chạy local chưa gắn biến CLOUD_STORAGE_* (dữ liệu vẫn đã qua CDR tái mã hóa sạch bằng sharp)
     storedUrl = `data:${cleanMime};base64,${cleanBuffer.toString("base64")}`;
