@@ -47,7 +47,7 @@
 
           <div
             v-if="examData"
-            class="px-3.5 py-2 rounded-xl font-mono font-bold text-sm sm:text-base flex items-center gap-2 border"
+            class="px-3.5 py-2 rounded-xl font-mono font-bold text-sm sm:text-base flex items-center gap-2 border select-none pointer-events-none"
             :class="
               remainingSeconds <= 300
                 ? 'bg-red-50 text-red-600 border-red-200 animate-pulse'
@@ -57,6 +57,12 @@
           >
             <Icon name="clock" size="18" />
             <span>{{ formattedCountdown }}</span>
+            <span
+              v-if="remainingSeconds > 0 && remainingSeconds <= 300"
+              class="hidden sm:inline font-sans text-[11px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-md bg-red-600 text-white"
+            >
+              Còn dưới 5 phút
+            </span>
           </div>
 
           <span

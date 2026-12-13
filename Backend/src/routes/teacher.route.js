@@ -9,5 +9,6 @@ router.use(verifyToken, requireRole("teacher"));
 router.get("/dashboard", teacherController.getDashboard);
 router.get("/reports", teacherController.getReports);
 router.get("/students/:id/knowledge-map", teacherController.getStudentKnowledgeMap);
+router.get("/leaderboard", teacherController.getLeaderboard);
 
 module.exports = router;

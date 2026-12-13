@@ -207,9 +207,35 @@
       <div
         class="flex flex-wrap items-center justify-between gap-3 w-full px-4 py-4 sm:px-6 sm:py-5 shadow-sm shadow-blue-300 relative z-10"
       >
-        <div class="flex items-center gap-2 text-blue-700 min-w-0">
-          <Icon name="group" size="22" class="shrink-0"></Icon>
-          <span class="font-bold text-lg sm:text-xl truncate">Danh sách thí sinh</span>
+        <div class="flex flex-wrap items-center gap-2 min-w-0">
+          <div class="inline-flex p-1 rounded-xl bg-white/80 border border-blue-200">
+            <button
+              type="button"
+              @click="activeFollowTab = 'participants'"
+              :class="
+                activeFollowTab === 'participants'
+                  ? 'bg-blue-600 text-white shadow-xs font-bold'
+                  : 'text-blue-800 hover:bg-blue-50 font-semibold'
+              "
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm transition-all cursor-pointer whitespace-nowrap"
+            >
+              <Icon name="group" size="17" class="shrink-0" />
+              <span>Danh sách thí sinh</span>
+            </button>
+            <button
+              type="button"
+              @click="activeFollowTab = 'leaderboard'"
+              :class="
+                activeFollowTab === 'leaderboard'
+                  ? 'bg-amber-500 text-white shadow-xs font-bold'
+                  : 'text-blue-800 hover:bg-blue-50 font-semibold'
+              "
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm transition-all cursor-pointer whitespace-nowrap"
+            >
+              <Icon name="star" size="16" class="shrink-0" />
+              <span>Bảng xếp hạng</span>
+            </button>
+          </div>
         </div>
         <div class="flex flex-wrap items-center gap-2 shrink-0">
           <button
@@ -238,7 +264,16 @@
           </button>
         </div>
       </div>
-      <div class="flex-1 px-3 sm:px-4 py-4 bg-white flex flex-col gap-4 min-w-0">
+      <div v-if="activeFollowTab === 'leaderboard'" class="flex-1 p-3 sm:p-4 bg-white min-w-0">
+        <StudentLeaderboardCard
+          role="teacher"
+          :sessionId="sessionDetail.id"
+          defaultPeriod="session"
+          :maxPreviewRows="15"
+        />
+      </div>
+
+      <div v-else class="flex-1 px-3 sm:px-4 py-4 bg-white flex flex-col gap-4 min-w-0">
         <!-- Toolbar: Bulk actions (when selected) + Search -->
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div
@@ -407,6 +442,7 @@ import Search from '@/components/custom/Search.vue'
 import Table from '@/components/custom/Table.vue'
 import PopupConfirm from '@/components/custom/PopupConfirm.vue'
 import ToastMessage from '@/components/custom/ToastMessage.vue'
+import StudentLeaderboardCard from '@/components/shared/StudentLeaderboardCard.vue'
 import {
   getSessionDetailApi,
   sessionParticipantActionApi,
@@ -418,6 +454,7 @@ const route = useRoute()
 const router = useRouter()
 
 const sessionDetail = ref<SessionDetailDto | null>(null)
+const activeFollowTab = ref<'participants' | 'leaderboard'>('participants')
 const isLoading = ref(true)
 const loadError = ref('')
 const searchStudent = ref('')

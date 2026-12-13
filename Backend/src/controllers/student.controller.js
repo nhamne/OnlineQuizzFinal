@@ -1,5 +1,6 @@
 const studentService = require("../services/student.service");
 const knowledgeMapService = require("../services/knowledgeMap.service");
+const leaderboardService = require("../services/leaderboard.service");
 const integrityTimelineService = require("../services/integrityTimeline.service");
 const ApiError = require("../helpers/apiError");
 
@@ -202,6 +203,15 @@ const getKnowledgeMap = async (req, res) => {
   }
 };
 
+const getLeaderboard = async (req, res) => {
+  try {
+    const data = await leaderboardService.getStudentLeaderboard(req.user.userID, req.query);
+    res.status(200).json({ success: true, data });
+  } catch (error) {
+    handleControllerError(res, error);
+  }
+};
+
 module.exports = {
   getDashboard,
   getClasses,
@@ -218,4 +228,5 @@ module.exports = {
   getResults,
   getResultDetail,
   getKnowledgeMap,
+  getLeaderboard,
 };

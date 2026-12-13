@@ -21,5 +21,6 @@ router.post("/participants/:id/submit", studentController.submitExam);
 router.get("/results", studentController.getResults);
 router.get("/results/:id", studentController.getResultDetail);
 router.get("/knowledge-map", studentController.getKnowledgeMap);
+router.get("/leaderboard", studentController.getLeaderboard);
 
 module.exports = router;

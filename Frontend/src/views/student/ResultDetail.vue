@@ -100,6 +100,14 @@
         </div>
       </div>
 
+      <!-- Bảng xếp hạng học sinh (hiện ngay sau khi nộp bài: theo ca thi, tuần, tháng, điểm số & số bài hoàn thành) -->
+      <StudentLeaderboardCard
+        role="student"
+        :sessionId="resultData.examInfo.sessionId"
+        defaultPeriod="session"
+        :maxPreviewRows="8"
+      />
+
       <!-- Review Questions & Sidebar -->
       <div class="grid grid-cols-1 lg:grid-cols-[1fr_290px] gap-6 items-start">
         <div class="flex flex-col gap-4 min-w-0">
@@ -239,6 +247,7 @@ import Button from '@/components/custom/Button.vue'
 import Icon from '@/components/custom/Icon.vue'
 import ToastMessage from '@/components/custom/ToastMessage.vue'
 import ReportModal from '@/components/custom/ReportModal.vue'
+import StudentLeaderboardCard from '@/components/shared/StudentLeaderboardCard.vue'
 import { getStudentResultDetailApi, type StudentResultDetailDto } from '@/api/student.api'
 
 const route = useRoute()

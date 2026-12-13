@@ -1,5 +1,6 @@
 const teacherService = require("../services/teacher.service");
 const knowledgeMapService = require("../services/knowledgeMap.service");
+const leaderboardService = require("../services/leaderboard.service");
 const ApiError = require("../helpers/apiError");
 
 const handleControllerError = (res, error) => {
@@ -45,8 +46,18 @@ const getStudentKnowledgeMap = async (req, res) => {
   }
 };
 
+const getLeaderboard = async (req, res) => {
+  try {
+    const data = await leaderboardService.getTeacherLeaderboard(req.user.userID, req.query);
+    res.status(200).json({ success: true, data });
+  } catch (error) {
+    handleControllerError(res, error);
+  }
+};
+
 module.exports = {
   getDashboard,
   getReports,
   getStudentKnowledgeMap,
+  getLeaderboard,
 };
