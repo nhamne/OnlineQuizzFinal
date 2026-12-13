@@ -79,6 +79,27 @@ const updateSession = async (req, res) => {
   }
 };
 
+const updateAnswerVisibility = async (req, res) => {
+  try {
+    const data = await sessionService.updateSessionAnswerVisibility(
+      req.params.id,
+      req.body,
+      req.user.userID,
+    );
+    const notifiedText =
+      data.notifiedStudentCount > 0
+        ? ` Đã thông báo tới ${data.notifiedStudentCount} học sinh đã nộp bài.`
+        : "";
+    res.status(200).json({
+      success: true,
+      message: `Đã cập nhật chế độ xem đáp án: ${data.answerViewModeLabel}.${notifiedText}`,
+      data,
+    });
+  } catch (error) {
+    handleControllerError(res, error);
+  }
+};
+
 const deleteSession = async (req, res) => {
   try {
     const result = await sessionService.deleteSession(
@@ -139,6 +160,7 @@ module.exports = {
   getSessionDetail,
   createSession,
   updateSession,
+  updateAnswerVisibility,
   deleteSession,
   participantsAction,
   getSessionIntegrity,

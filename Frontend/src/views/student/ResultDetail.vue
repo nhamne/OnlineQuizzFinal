@@ -165,9 +165,17 @@
         <div class="flex flex-col gap-4 min-w-0">
           <div
             v-if="!resultData.examInfo.showAnswers"
-            class="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs sm:text-sm text-amber-800"
+            class="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs sm:text-sm text-amber-800 flex items-start gap-2.5"
           >
-            Giáo viên đã ẩn đáp án đúng và kết quả đúng/sai từng câu cho ca thi này. Bạn chỉ có thể xem điểm tổng và phương án đã chọn.
+            <Icon name="clock" size="18" class="text-amber-600 shrink-0 mt-0.5" />
+            <span>
+              <template v-if="resultData.examInfo.answerViewMode === 'after_session_end' && resultData.examInfo.sessionEndTime">
+                Đáp án đúng và kết quả chi tiết từng câu sẽ <strong>tự động hiển thị sau khi ca thi kết thúc lúc {{ resultData.examInfo.sessionEndTime }}</strong>. Hiện tại bạn chỉ có thể xem điểm tổng và phương án đã chọn.
+              </template>
+              <template v-else>
+                Giáo viên hiện đang ẩn đáp án đúng và kết quả đúng/sai từng câu cho ca thi này. Bạn chỉ có thể xem điểm tổng và phương án đã chọn.
+              </template>
+            </span>
           </div>
 
           <div

@@ -10,6 +10,8 @@ export interface ExamItemDto {
   nameSubject: string
   status: string
   isPublic: boolean
+  isArchived?: boolean
+  archivedAt?: string | null
   duration: number
   time: string
   questionCount: number
@@ -18,11 +20,20 @@ export interface ExamItemDto {
   variantCodes?: string[]
   distinctSetCount?: number
   overlapStats?: VariantOverlapStatsDto | null
+  sessionCount?: number
+  runningSessionCount?: number
+  upcomingSessionCount?: number
+  finishedSessionCount?: number
+  activeSessionCount?: number
+  canHardDelete?: boolean
+  canArchive?: boolean
+  deleteBlockedReason?: string
   createdAt: string
 }
 
 export interface ExamStatsDto {
   totalExams: number
+  archivedExams?: number
   mostPopularSubject: string
   totalQuestions: number
 }
@@ -131,8 +142,15 @@ export interface ExamDetailDto {
   nameExam: string
   subjectId: number | null
   nameSubject: string
-  status: 'Xuất bản' | 'Bản nháp'
+  status: 'Xuất bản' | 'Bản nháp' | 'Đã lưu trữ'
   isPublic: boolean
+  isArchived?: boolean
+  archivedAt?: string | null
+  sessionCount?: number
+  runningSessionCount?: number
+  upcomingSessionCount?: number
+  finishedSessionCount?: number
+  activeSessionCount?: number
   duration: number
   time: string
   variantCount?: number
@@ -375,18 +393,49 @@ export const updateExamApi = async (
   return result.data
 }
 
-export const deleteExamApi = async (id: number): Promise<void> => {
+export const deleteExamApi = async (
+  id: number,
+): Promise<{ action?: 'deleted' | 'archived'; message: string }> => {
   const response = await fetchWithAuth(`${API_EXAM_BASE}/${id}`, { method: 'DELETE' })
-  await parseExamResponse(response, 'Xóa đề thi thất bại')
+  const result = await parseExamResponse(response, 'Xóa đề thi thất bại')
+  return {
+    action: result.data?.action,
+    message: result.message || 'Đã xử lý đề thi thành công',
+  }
 }
 
-export const bulkDeleteExamsApi = async (ids: number[]): Promise<{ deletedCount: number }> => {
+export const bulkDeleteExamsApi = async (
+  ids: number[],
+): Promise<{
+  deletedCount: number
+  archivedCount: number
+  skippedCount: number
+  message: string
+}> => {
   const response = await fetchWithAuth(`${API_EXAM_BASE}/bulk-delete`, {
     method: 'POST',
     body: JSON.stringify({ ids }),
   })
   const result = await parseExamResponse(response, 'Xóa nhiều đề thi thất bại')
-  return result.data || { deletedCount: 0 }
+  return {
+    deletedCount: result.data?.deletedCount ?? 0,
+    archivedCount: result.data?.archivedCount ?? 0,
+    skippedCount: result.data?.skippedCount ?? 0,
+    message: result.message || `Đã xóa ${result.data?.deletedCount ?? 0} đề thi`,
+  }
+}
+
+export const restoreExamApi = async (
+  id: number,
+): Promise<{ data: ExamItemDto; message: string }> => {
+  const response = await fetchWithAuth(`${API_EXAM_BASE}/${id}/restore`, {
+    method: 'PATCH',
+  })
+  const result = await parseExamResponse(response, 'Khôi phục đề thi thất bại')
+  return {
+    data: result.data,
+    message: result.message || 'Đã khôi phục đề thi thành công!',
+  }
 }
 
 export const duplicateExamApi = async (id: number): Promise<ExamItemDto> => {

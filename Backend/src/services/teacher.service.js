@@ -1,6 +1,7 @@
 const prisma = require("../config/db");
 const ApiError = require("../helpers/apiError");
 const { formatDateTimeVN, formatDateVN } = require("../helpers/dateFormat");
+const { ensureExamVariantsSchema } = require("../helpers/examVariantSchema");
 
 const DB_TO_LEVEL = {
   easy: "Dễ",
@@ -10,6 +11,7 @@ const DB_TO_LEVEL = {
 };
 
 const getTeacherDashboard = async (teacherId) => {
+  await ensureExamVariantsSchema();
   const numericTeacherId = Number(teacherId);
   if (!numericTeacherId) {
     throw new ApiError(400, "Không xác định được giáo viên");
@@ -24,7 +26,7 @@ const getTeacherDashboard = async (teacherId) => {
       where: { teacher_id: numericTeacherId },
       include: { class_student: { select: { student_id: true } } },
     }),
-    prisma.exams.count({ where: { teacher_id: numericTeacherId } }),
+    prisma.exams.count({ where: { teacher_id: numericTeacherId, archived_at: null } }),
     prisma.questions.count({
       where: { teacher_id: numericTeacherId, exam_id: null },
     }),

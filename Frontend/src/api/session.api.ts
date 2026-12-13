@@ -3,6 +3,8 @@ import { API_BASE } from './config'
 
 const API_SESSION_BASE = `${API_BASE}/sessions`
 
+export type AnswerViewMode = 'never' | 'after_submit' | 'after_session_end'
+
 export interface SessionItemDto {
   id: number
   nameSession: string
@@ -19,8 +21,12 @@ export interface SessionItemDto {
   startTime: string
   endTime: string
   showAnswers: boolean
+  answerViewMode?: AnswerViewMode
+  answerViewModeLabel?: string
+  canViewAnswersNow?: boolean
   isShuffled: boolean
   maxAttempts: number
+  isUnlimitedAttempts?: boolean
   allowRetake: boolean
   note: string
   status: 'Sắp diễn ra' | 'Đang diễn ra' | 'Đã kết thúc'
@@ -28,6 +34,7 @@ export interface SessionItemDto {
   totalStudents: number
   submittedCount: number
   participantCount: number
+  notifiedStudentCount?: number
   notificationSummary?: {
     notifiedStudentCount: number
     emailScheduled: boolean
@@ -80,10 +87,12 @@ export interface SaveSessionPayload {
   startTime: string
   endTime: string
   password?: string
-  showAnswers: boolean
+  showAnswers?: boolean
+  answerViewMode: AnswerViewMode
   isShuffled: boolean
   allowRetake: boolean
   maxAttempts?: number
+  isUnlimitedAttempts?: boolean
   note?: string
   sendEmailNotification?: boolean
 }
@@ -143,6 +152,21 @@ export const updateSessionApi = async (
   })
   const result = await parseSessionResponse(response, 'Cập nhật ca thi thất bại')
   return result.data
+}
+
+export const updateSessionAnswerVisibilityApi = async (
+  id: number,
+  answerViewMode: AnswerViewMode,
+): Promise<{ data: SessionItemDto; message: string }> => {
+  const response = await fetchWithAuth(`${API_SESSION_BASE}/${id}/answer-visibility`, {
+    method: 'PATCH',
+    body: JSON.stringify({ answerViewMode }),
+  })
+  const result = await parseSessionResponse(response, 'Cập nhật chế độ xem đáp án thất bại')
+  return {
+    data: result.data,
+    message: result.message || 'Đã cập nhật chế độ xem đáp án!',
+  }
 }
 
 export const deleteSessionApi = async (id: number): Promise<void> => {

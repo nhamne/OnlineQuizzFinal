@@ -135,7 +135,7 @@
             </div>
 
             <!-- Hành động trên Desktop -->
-            <div class="hidden md:flex justify-center items-center gap-2">
+            <div class="hidden md:flex justify-center items-center gap-1.5">
               <button
                 type="button"
                 @click.stop="openQrDrawer(item)"
@@ -143,6 +143,21 @@
                 title="Mã QR"
               >
                 <Icon name="qr-scan" size="20"></Icon>
+              </button>
+              <button
+                type="button"
+                @click.stop="openAnswerVisibilityModal(item)"
+                :class="
+                  item.canViewAnswersNow
+                    ? 'text-emerald-600 hover:bg-emerald-50 cursor-pointer'
+                    : item.answerViewMode === 'after_session_end'
+                      ? 'text-amber-600 hover:bg-amber-50 cursor-pointer'
+                      : 'text-gray-500 hover:text-primary hover:bg-blue-50 cursor-pointer'
+                "
+                class="p-1.5 rounded-lg transition-colors"
+                :title="`Cài đặt hiển thị đáp án (${item.answerViewModeLabel || (item.showAnswers ? 'Hiển thị' : 'Ẩn đáp án')})`"
+              >
+                <Icon :name="item.canViewAnswersNow ? 'eye' : 'eye-slash'" size="20"></Icon>
               </button>
               <button
                 type="button"
@@ -188,6 +203,19 @@
                 >
                   <Icon name="qr-scan" size="18" class="text-blue-500 shrink-0"></Icon>
                   <span class="font-medium">Mã QR</span>
+                </button>
+                <button
+                  type="button"
+                  @click.stop="openAnswerVisibilityModal(item)"
+                  class="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-gray-700 hover:bg-emerald-50 hover:text-emerald-700 transition-colors cursor-pointer"
+                >
+                  <Icon
+                    :name="item.canViewAnswersNow ? 'eye' : 'eye-slash'"
+                    size="18"
+                    :class="item.canViewAnswersNow ? 'text-emerald-600' : 'text-gray-500'"
+                    class="shrink-0"
+                  ></Icon>
+                  <span class="font-medium">Hiển thị đáp án</span>
                 </button>
                 <button
                   type="button"
@@ -506,12 +534,37 @@
             <span class="uppercase text-xs sm:text-sm font-bold tracking-wide">Bảo mật và hiển thị</span>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4 mt-3">
-            <div>
-              <span class="text-xs sm:text-[13px] font-semibold uppercase tracking-wider text-black/80 block mb-1.5"
-                >Mật khẩu ca thi (tùy chọn)</span
-              >
-              <Input v-model="sessionPassword" placeholder="Nhập mã bảo mật" />
+            <div class="flex flex-col gap-3.5">
+              <div>
+                <span class="text-xs sm:text-[13px] font-semibold uppercase tracking-wider text-black/80 block mb-1.5"
+                  >Mật khẩu ca thi (tùy chọn)</span
+                >
+                <Input v-model="sessionPassword" placeholder="Nhập mã bảo mật" />
+              </div>
+
+              <div>
+                <span class="text-xs sm:text-[13px] font-semibold uppercase tracking-wider text-black/80 block mb-1.5"
+                  >Chế độ hiển thị đáp án</span
+                >
+                <DropdownFilter
+                  v-model="answerViewMode"
+                  :list="listAnswerViewModes"
+                  :icon="answerViewMode === 'never' ? 'eye-slash' : 'eye'"
+                />
+                <p class="mt-1.5 text-[11px] leading-relaxed text-gray-500">
+                  <template v-if="answerViewMode === 'after_session_end'">
+                    Ẩn đáp án trong lúc lớp đang thi để chống lộ đề, tự động mở đồng loạt sau khi kết thúc giờ thi.
+                  </template>
+                  <template v-else-if="answerViewMode === 'after_submit'">
+                    Học sinh xem được đáp án đúng ngay sau khi bấm nộp bài (phù hợp bài ôn luyện).
+                  </template>
+                  <template v-else>
+                    Ẩn đáp án sau khi thi. Bạn vẫn có thể chủ động mở công bố đáp án lại bất cứ lúc nào sau khi kết thúc ca thi.
+                  </template>
+                </p>
+              </div>
             </div>
+
             <div>
               <span class="text-xs sm:text-[13px] font-semibold uppercase tracking-wider text-black/80 block mb-1.5"
                 >Cấu hình ca thi</span
@@ -519,9 +572,61 @@
               <div
                 class="mt-1 flex flex-col gap-2.5 bg-primary/5 p-3.5 sm:px-4 sm:py-3 rounded-2xl border border-gray-200"
               >
-                <Checkbox v-model="showAnswers">Hiển thị đáp án sau khi thi</Checkbox>
                 <Checkbox v-model="isShuffled">Đảo câu hỏi và đáp án</Checkbox>
                 <Checkbox v-model="allowRetake">Cho phép thi lại</Checkbox>
+
+                <!-- Tùy chọn số lần làm bài tối đa khi bật Cho phép thi lại -->
+                <div
+                  v-if="allowRetake"
+                  class="ml-1 pl-3 border-l-2 border-primary/30 flex flex-col gap-2 py-1"
+                >
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-semibold text-gray-700">Số lần làm tối đa:</span>
+                    <div
+                      class="inline-flex items-center rounded-xl border border-gray-300 bg-white overflow-hidden"
+                      :class="isUnlimitedAttempts ? 'opacity-50 pointer-events-none' : ''"
+                    >
+                      <button
+                        type="button"
+                        class="w-8 h-8 flex items-center justify-center text-gray-600 hover:bg-gray-100 font-bold cursor-pointer disabled:opacity-40"
+                        :disabled="maxAttempts <= 2"
+                        @click="adjustMaxAttempts(-1)"
+                      >
+                        −
+                      </button>
+                      <input
+                        type="number"
+                        min="2"
+                        max="20"
+                        :value="maxAttempts"
+                        @wheel.prevent
+                        @input="handleMaxAttemptsInput"
+                        @blur="normalizeMaxAttempts"
+                        class="w-12 h-8 text-center text-sm font-bold text-gray-800 outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                      />
+                      <button
+                        type="button"
+                        class="w-8 h-8 flex items-center justify-center text-gray-600 hover:bg-gray-100 font-bold cursor-pointer disabled:opacity-40"
+                        :disabled="maxAttempts >= 20"
+                        @click="adjustMaxAttempts(1)"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+                  <Checkbox v-model="isUnlimitedAttempts">
+                    <span class="text-xs">Không giới hạn số lần làm (ôn luyện)</span>
+                  </Checkbox>
+                  <p class="text-[11px] text-gray-500 leading-snug">
+                    <template v-if="selectedExamVariantCount > 1">
+                      Đề đang chọn có <strong>{{ selectedExamVariantCount }} mã đề</strong> — học sinh thi lại sẽ ưu tiên nhận mã đề khác lượt trước.
+                    </template>
+                    <template v-else>
+                      {{ isUnlimitedAttempts ? 'Học sinh có thể làm lại nhiều lần trong khung giờ mở ca.' : `Mỗi học sinh được làm tối đa ${maxAttempts} lượt (2–20 lượt).` }}
+                    </template>
+                  </p>
+                </div>
+
                 <Checkbox v-if="editingSessionId === null" v-model="sendEmailNotification">
                   Gửi Email thông báo ca thi cho học sinh
                 </Checkbox>
@@ -549,6 +654,50 @@
       title="Xóa ca thi"
       @confirm="confirmDeleteSession"
     ></PopupConfirm>
+
+    <!-- Popup chỉnh sửa nhanh chế độ hiển thị đáp án (dùng được cho cả ca đang thi & đã kết thúc) -->
+    <Popup
+      v-model="isOpenAnswerVisibilityPopup"
+      title="Cài đặt hiển thị đáp án"
+      :desc="answerVisibilityTarget ? `Ca thi: ${answerVisibilityTarget.nameSession}` : ''"
+      width="500px"
+      icon="eye"
+      :btnAcceptText="isSavingAnswerVisibility ? 'Đang lưu...' : 'Lưu cài đặt'"
+      @accept="handleSaveAnswerVisibility"
+    >
+      <template #custom-body>
+        <div class="p-5 sm:p-6 flex flex-col gap-3">
+          <p class="text-xs sm:text-sm text-gray-600 leading-relaxed">
+            Bạn có thể bật hoặc tắt quyền xem đáp án chi tiết cho học sinh bất cứ lúc nào — kể cả sau khi ca thi đã kết thúc — mà không làm thay đổi đề thi hay bảng điểm đã chấm.
+          </p>
+
+          <div class="flex flex-col gap-2.5 mt-1">
+            <label
+              v-for="opt in answerVisibilityCards"
+              :key="opt.key"
+              class="flex items-start gap-3 p-3.5 rounded-xl border transition-all cursor-pointer"
+              :class="
+                editingAnswerViewMode === opt.key
+                  ? 'border-primary bg-primary/5 ring-1 ring-primary/30'
+                  : 'border-gray-200 bg-white hover:border-gray-300'
+              "
+            >
+              <input
+                type="radio"
+                name="session-answer-visibility-mode"
+                :value="opt.key"
+                v-model="editingAnswerViewMode"
+                class="mt-1 accent-primary cursor-pointer"
+              />
+              <div class="flex flex-col gap-0.5">
+                <span class="text-sm font-semibold text-gray-900">{{ opt.title }}</span>
+                <span class="text-xs text-gray-500 leading-relaxed">{{ opt.desc }}</span>
+              </div>
+            </label>
+          </div>
+        </div>
+      </template>
+    </Popup>
 
     <!-- Popup chia sẻ Link & Mã QR ngay sau khi tạo ca thi thành công -->
     <Popup
@@ -645,7 +794,9 @@ import {
   deleteSessionApi,
   getSessionFormOptionsApi,
   getSessionsApi,
+  updateSessionAnswerVisibilityApi,
   updateSessionApi,
+  type AnswerViewMode,
   type SessionFormOptionsDto,
   type SessionItemDto,
 } from '@/api/session.api'
@@ -795,11 +946,67 @@ const handleActionEdit = (item: SessionItemDto) => {
   startTime.value = item.startTime ? new Date(item.startTime) : null
   endTime.value = item.endTime ? new Date(item.endTime) : null
   sessionPassword.value = item.password || ''
-  showAnswers.value = item.showAnswers
+  answerViewMode.value = item.answerViewMode || (item.showAnswers ? 'after_submit' : 'never')
   isShuffled.value = item.isShuffled
   allowRetake.value = item.allowRetake
+  isUnlimitedAttempts.value = Boolean(item.isUnlimitedAttempts || item.maxAttempts === 0)
+  maxAttempts.value = item.maxAttempts && item.maxAttempts >= 2 ? item.maxAttempts : 2
   note.value = item.note || ''
   isOpen.value = true
+}
+
+// Quick popup đổi chế độ hiển thị đáp án (kể cả ca đang thi hoặc đã kết thúc)
+const isOpenAnswerVisibilityPopup = ref(false)
+const isSavingAnswerVisibility = ref(false)
+const answerVisibilityTarget = ref<SessionItemDto | null>(null)
+const editingAnswerViewMode = ref<AnswerViewMode>('never')
+
+const answerVisibilityCards: { key: AnswerViewMode; title: string; desc: string }[] = [
+  {
+    key: 'never',
+    title: 'Ẩn đáp án',
+    desc: 'Học sinh chỉ xem được điểm tổng và phương án mình đã chọn.',
+  },
+  {
+    key: 'after_session_end',
+    title: 'Hiển thị sau khi ca thi kết thúc',
+    desc: 'Tự động ẩn trong lúc lớp đang thi để chống lộ đề; tự động mở cho cả lớp ngay khi hết giờ ca thi.',
+  },
+  {
+    key: 'after_submit',
+    title: 'Hiển thị ngay sau khi nộp bài',
+    desc: 'Công bố đáp án chi tiết ngay lập tức cho học sinh đã nộp bài (phù hợp ôn luyện hoặc mở đáp án ngay sau thi).',
+  },
+]
+
+const openAnswerVisibilityModal = (item: SessionItemDto) => {
+  activeSessionId.value = null
+  answerVisibilityTarget.value = item
+  editingAnswerViewMode.value =
+    item.answerViewMode || (item.showAnswers ? 'after_submit' : 'never')
+  isOpenAnswerVisibilityPopup.value = true
+}
+
+const handleSaveAnswerVisibility = async () => {
+  if (!answerVisibilityTarget.value || isSavingAnswerVisibility.value) return
+  isSavingAnswerVisibility.value = true
+  try {
+    const res = await updateSessionAnswerVisibilityApi(
+      answerVisibilityTarget.value.id,
+      editingAnswerViewMode.value,
+    )
+    isOpenAnswerVisibilityPopup.value = false
+    showToast('success', 'Đã cập nhật hiển thị đáp án', res.message)
+    await fetchSessions()
+  } catch (error: any) {
+    showToast(
+      'error',
+      'Cập nhật thất bại',
+      error.message || 'Không thể cập nhật chế độ hiển thị đáp án',
+    )
+  } finally {
+    isSavingAnswerVisibility.value = false
+  }
 }
 
 const handleActionDelete = (item: SessionItemDto) => {
@@ -923,11 +1130,49 @@ const selectedClassIds = ref<number[]>([])
 const startTime = ref<Date | string | null>(null)
 const endTime = ref<Date | string | null>(null)
 const sessionPassword = ref<string>('')
-const showAnswers = ref<boolean>(false)
+const answerViewMode = ref<AnswerViewMode>('never')
 const isShuffled = ref<boolean>(false)
 const allowRetake = ref<boolean>(false)
+const maxAttempts = ref<number>(2)
+const isUnlimitedAttempts = ref<boolean>(false)
 const sendEmailNotification = ref<boolean>(true)
 const note = ref<string>('')
+
+const listAnswerViewModes = [
+  { key: 'never', name: 'Ẩn đáp án' },
+  { key: 'after_session_end', name: 'Sau khi ca thi kết thúc' },
+  { key: 'after_submit', name: 'Ngay sau khi nộp bài' },
+]
+
+const selectedExamVariantCount = computed(() => {
+  const found = formOptions.value.exams.find((e) => String(e.id) === selectedExam.value)
+  return found?.variantCount || 1
+})
+
+const adjustMaxAttempts = (delta: number) => {
+  const next = Math.min(20, Math.max(2, (Number(maxAttempts.value) || 2) + delta))
+  maxAttempts.value = next
+}
+
+const handleMaxAttemptsInput = (e: Event) => {
+  const raw = (e.target as HTMLInputElement).value
+  if (!raw) return
+  const parsed = Number.parseInt(raw, 10)
+  if (!Number.isNaN(parsed)) {
+    maxAttempts.value = Math.min(20, Math.max(1, parsed))
+  }
+}
+
+const normalizeMaxAttempts = () => {
+  const parsed = Number.parseInt(String(maxAttempts.value), 10)
+  if (Number.isNaN(parsed) || parsed < 2) {
+    maxAttempts.value = 2
+  } else if (parsed > 20) {
+    maxAttempts.value = 20
+  } else {
+    maxAttempts.value = parsed
+  }
+}
 
 const listSubject = computed(() => [
   { key: 'all', name: 'Tất cả môn học' },
@@ -977,9 +1222,11 @@ const openCreateModal = () => {
   startTime.value = defaultStart
   endTime.value = defaultEnd
   sessionPassword.value = ''
-  showAnswers.value = false
+  answerViewMode.value = 'after_session_end'
   isShuffled.value = false
   allowRetake.value = false
+  maxAttempts.value = 2
+  isUnlimitedAttempts.value = false
   sendEmailNotification.value = true
   note.value = ''
   isOpen.value = true
@@ -1099,6 +1346,10 @@ const handleSaveSession = async () => {
 
   isSubmitting.value = true
   try {
+    if (allowRetake.value && !isUnlimitedAttempts.value) {
+      normalizeMaxAttempts()
+    }
+
     const payload = {
       name: nameSession.value.trim(),
       examId: Number(selectedExam.value),
@@ -1106,9 +1357,12 @@ const handleSaveSession = async () => {
       startTime: startIso,
       endTime: endIso,
       password: sessionPassword.value.trim() || undefined,
-      showAnswers: showAnswers.value,
+      showAnswers: answerViewMode.value === 'after_submit',
+      answerViewMode: answerViewMode.value,
       isShuffled: isShuffled.value,
       allowRetake: allowRetake.value,
+      maxAttempts: allowRetake.value ? (isUnlimitedAttempts.value ? 0 : maxAttempts.value) : 1,
+      isUnlimitedAttempts: allowRetake.value && isUnlimitedAttempts.value,
       note: note.value.trim() || undefined,
       ...(editingSessionId.value === null
         ? { sendEmailNotification: sendEmailNotification.value }

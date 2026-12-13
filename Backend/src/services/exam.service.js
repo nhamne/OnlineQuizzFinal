@@ -58,20 +58,75 @@ const createQuestionsInChunks = async (tx, items, buildData, chunkSize = 10) => 
   return results;
 };
 
-const formatExam = (exam) => ({
-  id: exam.id,
-  nameExam: exam.name,
-  subjectId: exam.category_id,
-  nameSubject: exam.categories?.name || "",
-  status: exam.is_public ? "Xuất bản" : "Bản nháp",
-  isPublic: Boolean(exam.is_public),
-  duration: exam.duration,
-  time: `${exam.duration} phút`,
-  questionCount: exam.questions_per_variant || exam._count?.questions || 0,
-  poolQuestionCount: exam._count?.questions ?? 0,
-  variantCount: exam.variant_count || 1,
-  createdAt: exam.create_at ? exam.create_at.toISOString().slice(0, 10) : "",
-});
+const classifyExamSessions = (sessions = [], now = new Date()) => {
+  const running = [];
+  const upcoming = [];
+  const finished = [];
+  const nowMs = now.getTime();
+
+  for (const s of sessions || []) {
+    const startMs = s.start_time ? new Date(s.start_time).getTime() : 0;
+    const endMs = s.end_time ? new Date(s.end_time).getTime() : 0;
+    if (nowMs < startMs) {
+      upcoming.push(s);
+    } else if (nowMs > endMs) {
+      finished.push(s);
+    } else {
+      running.push(s);
+    }
+  }
+
+  return {
+    running,
+    upcoming,
+    finished,
+    totalCount: (sessions || []).length,
+    runningCount: running.length,
+    upcomingCount: upcoming.length,
+    finishedCount: finished.length,
+    activeCount: running.length + upcoming.length,
+  };
+};
+
+const formatExam = (exam, now = new Date()) => {
+  const usage = classifyExamSessions(exam.exam_sessions || [], now);
+  const isArchived = Boolean(exam.archived_at);
+  let deleteBlockedReason = "";
+  if (usage.runningCount > 0) {
+    const names = usage.running.slice(0, 2).map((s) => `"${s.name}"`).join(", ");
+    deleteBlockedReason = `Đang có ${usage.runningCount} ca thi đang diễn ra sử dụng đề này (${names})`;
+  } else if (usage.upcomingCount > 0) {
+    const names = usage.upcoming.slice(0, 2).map((s) => `"${s.name}"`).join(", ");
+    deleteBlockedReason = `Đang có ${usage.upcomingCount} ca thi sắp diễn ra sử dụng đề này (${names})`;
+  } else if (isArchived && usage.totalCount > 0) {
+    deleteBlockedReason = "Đề đã lưu trữ và còn lịch sử ca thi nên không thể xóa vĩnh viễn";
+  }
+
+  return {
+    id: exam.id,
+    nameExam: exam.name,
+    subjectId: exam.category_id,
+    nameSubject: exam.categories?.name || "",
+    status: isArchived ? "Đã lưu trữ" : exam.is_public ? "Xuất bản" : "Bản nháp",
+    isPublic: Boolean(exam.is_public),
+    isArchived,
+    archivedAt: exam.archived_at ? exam.archived_at.toISOString().slice(0, 10) : null,
+    duration: exam.duration,
+    time: `${exam.duration} phút`,
+    questionCount: exam.questions_per_variant || exam._count?.questions || 0,
+    poolQuestionCount: exam._count?.questions ?? 0,
+    variantCount: exam.variant_count || 1,
+    sessionCount: usage.totalCount,
+    runningSessionCount: usage.runningCount,
+    upcomingSessionCount: usage.upcomingCount,
+    finishedSessionCount: usage.finishedCount,
+    activeSessionCount: usage.activeCount,
+    canHardDelete: usage.totalCount === 0,
+    canArchive: !isArchived && usage.activeCount === 0 && usage.totalCount > 0,
+    deleteBlockedReason,
+    createdAt: exam.create_at ? exam.create_at.toISOString().slice(0, 10) : "",
+  };
+};
 
 const getExamsByTeacher = async (teacherId) => {
   await ensureExamVariantsSchema();
@@ -85,15 +140,21 @@ const getExamsByTeacher = async (teacherId) => {
     orderBy: { id: "desc" },
     include: {
       categories: { select: { id: true, name: true } },
+      exam_sessions: {
+        select: { id: true, name: true, start_time: true, end_time: true },
+      },
       _count: { select: { questions: true } },
     },
   });
 
-  const formatted = exams.map(formatExam);
-  const totalQuestions = formatted.reduce((sum, e) => sum + e.questionCount, 0);
+  const now = new Date();
+  const formatted = exams.map((e) => formatExam(e, now));
+  const activeExams = formatted.filter((e) => !e.isArchived);
+  const archivedExamsCount = formatted.length - activeExams.length;
+  const totalQuestions = activeExams.reduce((sum, e) => sum + e.questionCount, 0);
 
   const subjectCounts = {};
-  for (const e of formatted) {
+  for (const e of activeExams) {
     if (!e.nameSubject) continue;
     subjectCounts[e.nameSubject] = (subjectCounts[e.nameSubject] || 0) + 1;
   }
@@ -109,7 +170,8 @@ const getExamsByTeacher = async (teacherId) => {
   return {
     exams: formatted,
     stats: {
-      totalExams: formatted.length,
+      totalExams: activeExams.length,
+      archivedExams: archivedExamsCount,
       mostPopularSubject,
       totalQuestions,
     },
@@ -582,25 +644,189 @@ const findOwnedExam = async (examId, teacherId) => {
 };
 
 const deleteExam = async (examId, teacherId) => {
+  await ensureExamVariantsSchema();
   const existing = await findOwnedExam(examId, teacherId);
+
+  const attachedSessions = await prisma.exam_sessions.findMany({
+    where: { exam_id: existing.id },
+    select: { id: true, name: true, start_time: true, end_time: true },
+  });
+
+  const now = new Date();
+  const usage = classifyExamSessions(attachedSessions, now);
+
+  if (usage.runningCount > 0) {
+    const names = usage.running.slice(0, 3).map((s) => `"${s.name}"`).join(", ");
+    throw new ApiError(
+      400,
+      `Không thể xóa đề thi vì đang có ${usage.runningCount} ca thi đang diễn ra sử dụng đề này (${names}). Vui lòng chờ ca thi kết thúc.`,
+    );
+  }
+
+  if (usage.upcomingCount > 0) {
+    const names = usage.upcoming.slice(0, 3).map((s) => `"${s.name}"`).join(", ");
+    throw new ApiError(
+      400,
+      `Không thể xóa đề thi vì đang được gắn cho ${usage.upcomingCount} ca thi sắp diễn ra (${names}). Vui lòng đổi đề thi hoặc hủy ca thi trước.`,
+    );
+  }
+
+  if (usage.totalCount > 0) {
+    if (existing.archived_at) {
+      throw new ApiError(
+        400,
+        "Đề thi này đã nằm trong mục Lưu trữ và không thể xóa vĩnh viễn vì còn lịch sử ca thi, bảng điểm và bài làm của học sinh.",
+      );
+    }
+
+    await prisma.exams.update({
+      where: { id: existing.id },
+      data: { archived_at: now },
+    });
+
+    return {
+      action: "archived",
+      message: `Đề thi "${existing.name}" đã có lịch sử ${usage.totalCount} ca thi nên được chuyển vào mục Lưu trữ để bảo toàn điểm và bài làm của học sinh.`,
+    };
+  }
+
   await prisma.exams.delete({ where: { id: existing.id } });
-  return { message: "Đã xóa đề thi thành công" };
+  return {
+    action: "deleted",
+    message: "Đã xóa vĩnh viễn đề thi thành công",
+  };
 };
 
 const bulkDeleteExams = async (examIds, teacherId) => {
+  await ensureExamVariantsSchema();
   const ids = Array.isArray(examIds)
-    ? examIds.map(Number).filter((id) => Number.isInteger(id) && id > 0)
+    ? Array.from(
+        new Set(examIds.map(Number).filter((id) => Number.isInteger(id) && id > 0)),
+      )
     : [];
   if (ids.length === 0) {
     throw new ApiError(400, "Vui lòng chọn ít nhất một đề thi để xóa");
   }
-  const result = await prisma.exams.deleteMany({
+
+  const ownedExams = await prisma.exams.findMany({
     where: {
       id: { in: ids },
       teacher_id: Number(teacherId),
     },
+    include: {
+      exam_sessions: {
+        select: { id: true, name: true, start_time: true, end_time: true },
+      },
+    },
   });
-  return { deletedCount: result.count };
+
+  if (ownedExams.length === 0) {
+    throw new ApiError(404, "Không tìm thấy đề thi hợp lệ để thao tác");
+  }
+
+  const now = new Date();
+  const toDeleteIds = [];
+  const toArchiveIds = [];
+  const blockedExams = [];
+
+  for (const exam of ownedExams) {
+    const usage = classifyExamSessions(exam.exam_sessions, now);
+    if (usage.runningCount > 0) {
+      blockedExams.push({
+        id: exam.id,
+        name: exam.name,
+        reason: `đang có ${usage.runningCount} ca thi diễn ra`,
+      });
+    } else if (usage.upcomingCount > 0) {
+      blockedExams.push({
+        id: exam.id,
+        name: exam.name,
+        reason: `đang gắn ${usage.upcomingCount} ca thi sắp diễn ra`,
+      });
+    } else if (usage.totalCount > 0) {
+      if (exam.archived_at) {
+        blockedExams.push({
+          id: exam.id,
+          name: exam.name,
+          reason: "đã ở mục Lưu trữ và có lịch sử thi",
+        });
+      } else {
+        toArchiveIds.push(exam.id);
+      }
+    } else {
+      toDeleteIds.push(exam.id);
+    }
+  }
+
+  if (toDeleteIds.length === 0 && toArchiveIds.length === 0) {
+    const firstReasons = blockedExams
+      .slice(0, 3)
+      .map((b) => `"${b.name}" (${b.reason})`)
+      .join("; ");
+    throw new ApiError(
+      400,
+      `Không thể xóa các đề thi đã chọn: ${firstReasons}.`,
+    );
+  }
+
+  let deletedCount = 0;
+  let archivedCount = 0;
+
+  await prisma.$transaction(async (tx) => {
+    if (toDeleteIds.length > 0) {
+      const delRes = await tx.exams.deleteMany({
+        where: { id: { in: toDeleteIds }, teacher_id: Number(teacherId) },
+      });
+      deletedCount = delRes.count;
+    }
+    if (toArchiveIds.length > 0) {
+      const arcRes = await tx.exams.updateMany({
+        where: { id: { in: toArchiveIds }, teacher_id: Number(teacherId) },
+        data: { archived_at: now },
+      });
+      archivedCount = arcRes.count;
+    }
+  });
+
+  const parts = [];
+  if (deletedCount > 0) parts.push(`đã xóa vĩnh viễn ${deletedCount} đề thi chưa sử dụng`);
+  if (archivedCount > 0) parts.push(`đã chuyển ${archivedCount} đề thi có lịch sử thi vào mục Lưu trữ`);
+  if (blockedExams.length > 0) parts.push(`bỏ qua ${blockedExams.length} đề thi đang có ca thi diễn ra/sắp diễn ra`);
+
+  const summaryMessage =
+    parts.length > 0
+      ? parts[0].charAt(0).toUpperCase() + parts[0].slice(1) + (parts.length > 1 ? `, ${parts.slice(1).join(", ")}` : "") + "."
+      : "Hoàn tất thao tác.";
+
+  return {
+    deletedCount,
+    archivedCount,
+    skippedCount: blockedExams.length,
+    blockedExams,
+    message: summaryMessage,
+  };
+};
+
+const restoreExam = async (examId, teacherId) => {
+  await ensureExamVariantsSchema();
+  const existing = await findOwnedExam(examId, teacherId);
+  if (!existing.archived_at) {
+    throw new ApiError(400, "Đề thi này hiện đang hoạt động, không nằm trong mục Lưu trữ");
+  }
+
+  const restored = await prisma.exams.update({
+    where: { id: existing.id },
+    data: { archived_at: null },
+    include: {
+      categories: { select: { id: true, name: true } },
+      exam_sessions: {
+        select: { id: true, name: true, start_time: true, end_time: true },
+      },
+      _count: { select: { questions: true } },
+    },
+  });
+
+  return formatExam(restored);
 };
 
 const duplicateExam = async (examId, teacherId) => {
@@ -722,14 +948,24 @@ const formatExamDetail = (exam) => {
   }));
   const overlapStats = variants.length > 1 ? computeVariantOverlapStats(variants) : null;
 
+  const usage = classifyExamSessions(exam.exam_sessions || []);
+  const isArchived = Boolean(exam.archived_at);
+
   return {
     id: exam.id,
     code: `EX-${String(exam.id).padStart(4, "0")}`,
     nameExam: exam.name,
     subjectId: exam.category_id,
     nameSubject: exam.categories?.name || "",
-    status: exam.is_public ? "Xuất bản" : "Bản nháp",
+    status: isArchived ? "Đã lưu trữ" : exam.is_public ? "Xuất bản" : "Bản nháp",
     isPublic: Boolean(exam.is_public),
+    isArchived,
+    archivedAt: exam.archived_at ? exam.archived_at.toISOString().slice(0, 10) : null,
+    sessionCount: usage.totalCount,
+    runningSessionCount: usage.runningCount,
+    upcomingSessionCount: usage.upcomingCount,
+    finishedSessionCount: usage.finishedCount,
+    activeSessionCount: usage.activeCount,
     duration: exam.duration,
     time: `${exam.duration} phút`,
     variantCount: variants.length > 1 ? variants.length : exam.variant_count || 1,
@@ -778,6 +1014,34 @@ const updateExam = async (examId, payload, teacherId) => {
   await ensureExamVariantsSchema();
   const numericTeacherId = Number(teacherId);
   const existing = await findOwnedExam(examId, numericTeacherId);
+
+  if (existing.archived_at) {
+    throw new ApiError(
+      400,
+      "Đề thi đang ở mục Lưu trữ. Vui lòng khôi phục đề thi trước khi chỉnh sửa.",
+    );
+  }
+
+  const now = new Date();
+  const runningSession = await prisma.exam_sessions.findFirst({
+    where: {
+      exam_id: existing.id,
+      start_time: { lte: now },
+      end_time: { gte: now },
+    },
+    select: { id: true, name: true },
+  });
+  if (
+    runningSession &&
+    (Array.isArray(payload?.questions) ||
+      (payload?.duration !== undefined && Number(payload.duration) !== existing.duration) ||
+      payload?.isPublic === false)
+  ) {
+    throw new ApiError(
+      400,
+      `Không thể chỉnh sửa nội dung câu hỏi, thời lượng hoặc hủy xuất bản khi ca thi "${runningSession.name}" đang diễn ra.`,
+    );
+  }
 
   const updateData = {};
 
@@ -978,6 +1242,12 @@ const generateVariantsForExam = async (examId, payload, teacherId) => {
   await ensureExamVariantsSchema();
   const numericTeacherId = Number(teacherId);
   const existing = await findOwnedExam(examId, numericTeacherId);
+  if (existing.archived_at) {
+    throw new ApiError(
+      400,
+      "Đề thi đang ở mục Lưu trữ. Vui lòng khôi phục trước khi sinh thêm mã đề.",
+    );
+  }
 
   const variantCount = Number(payload?.variantCount);
   if (
@@ -1079,5 +1349,6 @@ module.exports = {
   generateVariantsForExam,
   deleteExam,
   bulkDeleteExams,
+  restoreExam,
   duplicateExam,
 };

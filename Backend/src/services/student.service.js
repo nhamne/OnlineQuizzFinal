@@ -3,6 +3,12 @@ const ApiError = require("../helpers/apiError");
 const { formatDateTimeVN, formatDateVN } = require("../helpers/dateFormat");
 const integrityService = require("./integrityTimeline.service");
 const { ensureExamVariantsSchema } = require("../helpers/examVariantSchema");
+const {
+  resolveAnswerViewMode,
+  canStudentViewAnswers,
+  isUnlimitedAttempts,
+  hasRemainingAttempts,
+} = require("../helpers/sessionAnswerPolicy");
 
 const parseVariantQuestionIds = (raw) => {
   if (Array.isArray(raw)) {
@@ -326,6 +332,7 @@ const getStudentSessions = async (studentId) => {
       variantCount: s.exams?.variant_count || 1,
       hasPassword: Boolean(s.password),
       maxAttempts: s.max_attempts ?? 1,
+      isUnlimitedAttempts: isUnlimitedAttempts(s.max_attempts ?? 1),
       attemptsUsed: submitted.length,
       status: st.key,
       statusLabel: st.label,
@@ -430,7 +437,8 @@ const getStudentSessionDetail = async (studentId, sessionId) => {
   const submitted = participants.filter((p) => p.status === PARTICIPANT_STATUS.SUBMITTED);
   const maxAttempts = session.max_attempts ?? 1;
   const canStart =
-    st.key === "ongoing" && (Boolean(inProgress) || submitted.length < maxAttempts);
+    st.key === "ongoing" &&
+    (Boolean(inProgress) || hasRemainingAttempts(submitted.length, maxAttempts));
 
   return {
     id: session.id,
@@ -446,6 +454,7 @@ const getStudentSessionDetail = async (studentId, sessionId) => {
     variantCount: session.exams?.variant_count || 1,
     hasPassword: Boolean(session.password),
     maxAttempts,
+    isUnlimitedAttempts: isUnlimitedAttempts(maxAttempts),
     attemptsUsed: submitted.length,
     note: session.note || "",
     status: st.key,
@@ -540,7 +549,7 @@ const startOrResumeSession = async (studentId, sessionId, passwordInput = "") =>
       (p) => p.status === PARTICIPANT_STATUS.SUBMITTED,
     ).length;
     const maxAttempts = session.max_attempts ?? 1;
-    if (submittedCount >= maxAttempts) {
+    if (!hasRemainingAttempts(submittedCount, maxAttempts)) {
       throw new ApiError(400, `Bạn đã sử dụng hết ${maxAttempts} lượt làm bài cho ca thi này`);
     }
 
@@ -1309,7 +1318,9 @@ const getStudentResultDetail = async (studentId, idParam) => {
 
   const sess = participant.exam_sessions;
   const exam = sess.exams;
-  const showAnswers = Boolean(sess.show_answers);
+  const answerViewMode = resolveAnswerViewMode(sess);
+  const showAnswers = canStudentViewAnswers(sess);
+  const sessionEnded = sess.end_time ? new Date() >= new Date(sess.end_time) : false;
   const answerMap = new Map(
     (participant.participant_answer || []).map((pa) => [pa.question_id, pa]),
   );
@@ -1379,6 +1390,9 @@ const getStudentResultDetail = async (studentId, idParam) => {
       score: scoreNum,
       grade: getGradeFromScore(scoreNum),
       showAnswers,
+      answerViewMode,
+      sessionEnded,
+      sessionEndTime: formatDateTimeVN(sess.end_time),
       violationCount: participant.violation_count ?? 0,
     },
     questions,

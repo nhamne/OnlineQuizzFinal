@@ -42,6 +42,29 @@
     </div>
 
     <template v-else>
+    <!-- Banner đề thi đang nằm trong mục Lưu trữ -->
+    <div
+      v-if="examData.isArchived"
+      class="no-print w-full rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+    >
+      <div class="flex items-start gap-2.5 text-xs sm:text-sm text-amber-900">
+        <Icon name="archive" size="18" class="text-amber-600 shrink-0 mt-0.5" />
+        <span>
+          Đề thi này đang ở mục <strong>Đã lưu trữ</strong>
+          <template v-if="examData.archivedAt"> (từ ngày {{ examData.archivedAt }})</template>
+          để bảo toàn lịch sử ca thi và bảng điểm học sinh. Hãy khôi phục nếu bạn muốn chỉnh sửa hoặc dùng lại cho ca thi mới.
+        </span>
+      </div>
+      <Button
+        variant="secondary"
+        icon="reload"
+        custom-class="shrink-0 whitespace-nowrap"
+        @click="handleRestoreCurrentExam"
+      >
+        Khôi phục đề thi
+      </Button>
+    </div>
+
     <!-- 2. Exam Info Banner Card (View Mode & Inline Edit Mode) -->
     <div
       class="w-full bg-white rounded-2xl border border-gray-200/80 shadow-xs p-5 sm:p-6 lg:p-7 transition-all"
@@ -1229,6 +1252,7 @@ import {
   generateExamVariantsApi,
   getExamBankMatrixApi,
   getExamDetailApi,
+  restoreExamApi,
   updateExamApi,
   type BankSubjectMatrixDto,
   type ExamDetailDto,
@@ -1274,8 +1298,10 @@ interface ExamMeta {
   subjectId: number | null
   nameSubject: string
   description: string
-  status: 'Xuất bản' | 'Bản nháp'
+  status: 'Xuất bản' | 'Bản nháp' | 'Đã lưu trữ'
   isPublic: boolean
+  isArchived?: boolean
+  archivedAt?: string | null
   duration: number
   time: string
   variantCount: number
@@ -1344,6 +1370,8 @@ const createEmptyExam = (): ExamMeta => ({
   description: '',
   status: 'Bản nháp',
   isPublic: false,
+  isArchived: false,
+  archivedAt: null,
   duration: 60,
   time: '60 phút',
   variantCount: 1,
@@ -1366,6 +1394,8 @@ const mapDtoToExamMeta = (dto: ExamDetailDto): ExamMeta => ({
   description: '',
   status: dto.status,
   isPublic: dto.isPublic,
+  isArchived: Boolean(dto.isArchived),
+  archivedAt: dto.archivedAt || null,
   duration: dto.duration,
   time: dto.time,
   variantCount: dto.variantCount || 1,
@@ -1401,6 +1431,17 @@ const syncSelectedVariantKey = () => {
     examData.value.variants.some((v) => String(v.id) === selectedVariantKey.value)
   if (!exists || selectedVariantKey.value === 'all') {
     selectedVariantKey.value = String(examData.value.variants[0]!.id)
+  }
+}
+
+const handleRestoreCurrentExam = async () => {
+  if (!examData.value.id) return
+  try {
+    const res = await restoreExamApi(examData.value.id)
+    showToast('success', 'Đã khôi phục đề thi', res.message)
+    await fetchExamDetail()
+  } catch (error: any) {
+    showToast('error', 'Khôi phục thất bại', error.message || 'Không thể khôi phục đề thi')
   }
 }
 

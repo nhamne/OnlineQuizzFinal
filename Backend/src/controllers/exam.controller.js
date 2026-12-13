@@ -114,7 +114,11 @@ const generateExamVariants = async (req, res) => {
 const deleteExam = async (req, res) => {
   try {
     const result = await examService.deleteExam(req.params.id, req.user.userID);
-    res.status(200).json({ success: true, message: result.message });
+    res.status(200).json({
+      success: true,
+      message: result.message,
+      data: result,
+    });
   } catch (error) {
     handleControllerError(res, error);
   }
@@ -128,8 +132,21 @@ const bulkDeleteExams = async (req, res) => {
     );
     res.status(200).json({
       success: true,
-      message: `Đã xóa ${result.deletedCount} đề thi`,
+      message: result.message || `Đã xử lý ${result.deletedCount + result.archivedCount} đề thi`,
       data: result,
+    });
+  } catch (error) {
+    handleControllerError(res, error);
+  }
+};
+
+const restoreExam = async (req, res) => {
+  try {
+    const exam = await examService.restoreExam(req.params.id, req.user.userID);
+    res.status(200).json({
+      success: true,
+      message: `Đã khôi phục đề thi "${exam.nameExam}" về danh sách hoạt động!`,
+      data: exam,
     });
   } catch (error) {
     handleControllerError(res, error);
@@ -197,5 +214,6 @@ module.exports = {
   generateExamVariants,
   deleteExam,
   bulkDeleteExams,
+  restoreExam,
   duplicateExam,
 };

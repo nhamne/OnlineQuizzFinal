@@ -1,6 +1,8 @@
 const prisma = require("../config/db");
 const ApiError = require("../helpers/apiError");
 const { formatDateVN } = require("../helpers/dateFormat");
+const { ensureExamVariantsSchema } = require("../helpers/examVariantSchema");
+const { canStudentViewAnswers } = require("../helpers/sessionAnswerPolicy");
 
 const BLOOM_META = [
   { key: "easy", bloom: "Nhận biết", shortLabel: "Nhận biết", levelLabel: "Dễ", order: 1 },
@@ -248,6 +250,8 @@ const getKnowledgeMapData = async (studentId, options = {}) => {
     }));
   }
 
+  await ensureExamVariantsSchema();
+
   const allSubmitted = await prisma.exam_participants.findMany({
     where: {
       student_id: sid,
@@ -369,7 +373,7 @@ const getKnowledgeMapData = async (studentId, options = {}) => {
       if (!isCorrect) {
         const selectedAns = (q.answers || []).find((a) => a.id === pa?.answer_id);
         const correctAns = (q.answers || []).find((a) => Boolean(a.is_correct));
-        const canShowCorrect = Boolean(teacherScopeId) || Boolean(sess.show_answers);
+        const canShowCorrect = Boolean(teacherScopeId) || canStudentViewAnswers(sess);
         wrongQuestions.push({
           participantId: part.id,
           questionId: q.id,

@@ -140,42 +140,93 @@
             </div>
           </div>
 
-          <div class="grid grid-cols-2 gap-4">
-            <div class="flex-1 rounded-lg text-black/80">
-              <div class="text-[15px] font-normal">Xem lời giải và đáp án:</div>
-              <div
-                class="mt-1 text-base font-normal flex items-center gap-2"
-                :class="sessionDetail.showAnswers ? 'text-green-700' : 'text-gray-500'"
-              >
-                <Icon :name="sessionDetail.showAnswers ? 'eye' : 'eye-slash'" size="18"></Icon>
-                <span>{{ sessionDetail.showAnswers ? 'Hiển thị' : 'Ẩn' }}</span>
+          <div class="flex flex-col gap-3">
+            <div class="rounded-xl border border-gray-200 bg-gray-50/80 p-3 flex flex-col gap-2">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <span class="text-sm font-semibold text-gray-800">Xem lời giải &amp; đáp án</span>
+                <span
+                  class="px-2 py-0.5 rounded-full text-[11px] font-semibold border"
+                  :class="
+                    sessionDetail.canViewAnswersNow
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : sessionDetail.answerViewMode === 'after_session_end'
+                        ? 'bg-amber-50 text-amber-700 border-amber-200'
+                        : 'bg-gray-100 text-gray-600 border-gray-200'
+                  "
+                >
+                  {{
+                    sessionDetail.canViewAnswersNow
+                      ? 'Đang mở cho HS'
+                      : sessionDetail.answerViewMode === 'after_session_end'
+                        ? 'Tự mở khi hết giờ'
+                        : 'Đang ẩn'
+                  }}
+                </span>
+              </div>
+
+              <DropdownFilter
+                :model-value="currentAnswerViewMode"
+                :list="listAnswerViewModes"
+                :icon="sessionDetail.canViewAnswersNow ? 'eye' : 'eye-slash'"
+                class="w-full"
+                @update:model-value="handleChangeAnswerViewMode"
+              />
+
+              <div class="flex items-center justify-between gap-2 pt-0.5">
+                <span class="text-[11px] text-gray-500 leading-snug">
+                  Có thể thay đổi bất cứ lúc nào, kể cả khi ca thi đã kết thúc.
+                </span>
+                <button
+                  type="button"
+                  :disabled="isUpdatingAnswerVisibility"
+                  @click="handleQuickToggleAnswers"
+                  class="px-2.5 py-1 rounded-lg text-xs font-semibold shrink-0 transition-colors cursor-pointer disabled:opacity-50"
+                  :class="
+                    sessionDetail.canViewAnswersNow
+                      ? 'bg-gray-200 hover:bg-gray-300 text-gray-700'
+                      : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                  "
+                >
+                  {{
+                    isUpdatingAnswerVisibility
+                      ? 'Đang lưu...'
+                      : sessionDetail.canViewAnswersNow
+                        ? 'Ẩn đáp án'
+                        : 'Mở đáp án ngay'
+                  }}
+                </button>
               </div>
             </div>
-            <div class="flex-1 rounded-lg text-black/80">
-              <div class="text-[15px] font-normal">Đảo câu hỏi và đáp án:</div>
-              <div
-                class="mt-1 text-base font-normal flex items-center gap-2"
-                :class="sessionDetail.isShuffled ? 'text-green-700' : 'text-gray-500'"
-              >
-                <Icon name="checks" size="20"></Icon>
-                <span>{{ sessionDetail.isShuffled ? 'Có' : 'Không' }}</span>
+
+            <div class="grid grid-cols-2 gap-4">
+              <div class="flex-1 rounded-lg text-black/80">
+                <div class="text-[15px] font-normal">Đảo câu hỏi và đáp án:</div>
+                <div
+                  class="mt-1 text-base font-normal flex items-center gap-2"
+                  :class="sessionDetail.isShuffled ? 'text-green-700' : 'text-gray-500'"
+                >
+                  <Icon name="checks" size="20"></Icon>
+                  <span>{{ sessionDetail.isShuffled ? 'Có' : 'Không' }}</span>
+                </div>
               </div>
-            </div>
-          </div>
-          <div class="flex-1 rounded-lg text-black/80">
-            <div class="text-[15px] font-normal">Cho phép thi lại:</div>
-            <div
-              class="mt-1 text-base font-normal flex items-center gap-2"
-              :class="sessionDetail.allowRetake ? 'text-green-700' : 'text-gray-500'"
-            >
-              <Icon name="reload" size="18"></Icon>
-              <span>
-                {{
-                  sessionDetail.allowRetake
-                    ? `Có (tối đa ${sessionDetail.maxAttempts} lần)`
-                    : 'Không (1 lần)'
-                }}
-              </span>
+              <div class="flex-1 rounded-lg text-black/80">
+                <div class="text-[15px] font-normal">Cho phép thi lại:</div>
+                <div
+                  class="mt-1 text-base font-normal flex items-center gap-2"
+                  :class="sessionDetail.allowRetake ? 'text-green-700' : 'text-gray-500'"
+                >
+                  <Icon name="reload" size="18"></Icon>
+                  <span>
+                    {{
+                      sessionDetail.isUnlimitedAttempts || sessionDetail.maxAttempts === 0
+                        ? 'Không giới hạn'
+                        : sessionDetail.allowRetake
+                          ? `Tối đa ${sessionDetail.maxAttempts} lần`
+                          : 'Không (1 lần)'
+                    }}
+                  </span>
+                </div>
+              </div>
             </div>
           </div>
           <div class="flex-1 rounded-lg text-black/80">
@@ -479,6 +530,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from '@/components/custom/Icon.vue'
 import Search from '@/components/custom/Search.vue'
+import DropdownFilter from '@/components/custom/DropdownFilter.vue'
 import Table from '@/components/custom/Table.vue'
 import PopupConfirm from '@/components/custom/PopupConfirm.vue'
 import ToastMessage from '@/components/custom/ToastMessage.vue'
@@ -486,6 +538,8 @@ import StudentLeaderboardCard from '@/components/shared/StudentLeaderboardCard.v
 import {
   getSessionDetailApi,
   sessionParticipantActionApi,
+  updateSessionAnswerVisibilityApi,
+  type AnswerViewMode,
   type SessionDetailDto,
   type SessionParticipantBulkAction,
 } from '@/api/session.api'
@@ -500,6 +554,61 @@ const loadError = ref('')
 const searchStudent = ref('')
 const selectedStudentIds = ref<number[]>([])
 const isBulkProcessing = ref(false)
+const isUpdatingAnswerVisibility = ref(false)
+
+const listAnswerViewModes = [
+  { key: 'never', name: 'Ẩn đáp án' },
+  { key: 'after_session_end', name: 'Sau khi ca thi kết thúc' },
+  { key: 'after_submit', name: 'Ngay sau khi nộp bài' },
+]
+
+const currentAnswerViewMode = computed<AnswerViewMode>(() => {
+  if (!sessionDetail.value) return 'never'
+  return (
+    sessionDetail.value.answerViewMode ||
+    (sessionDetail.value.showAnswers ? 'after_submit' : 'never')
+  )
+})
+
+const applyAnswerViewMode = async (mode: AnswerViewMode) => {
+  if (!sessionDetail.value || isUpdatingAnswerVisibility.value) return
+  if (mode === currentAnswerViewMode.value) return
+  isUpdatingAnswerVisibility.value = true
+  try {
+    const res = await updateSessionAnswerVisibilityApi(sessionDetail.value.id, mode)
+    sessionDetail.value = {
+      ...sessionDetail.value,
+      showAnswers: res.data.showAnswers,
+      answerViewMode: res.data.answerViewMode,
+      answerViewModeLabel: res.data.answerViewModeLabel,
+      canViewAnswersNow: res.data.canViewAnswersNow,
+    }
+    showToast('success', 'Cập nhật thành công', res.message)
+  } catch (error: any) {
+    showToast(
+      'error',
+      'Cập nhật thất bại',
+      error.message || 'Không thể cập nhật chế độ xem đáp án',
+    )
+  } finally {
+    isUpdatingAnswerVisibility.value = false
+  }
+}
+
+const handleChangeAnswerViewMode = (val: unknown) => {
+  const mode = String(val || '') as AnswerViewMode
+  if (mode === 'never' || mode === 'after_submit' || mode === 'after_session_end') {
+    applyAnswerViewMode(mode)
+  }
+}
+
+const handleQuickToggleAnswers = () => {
+  if (!sessionDetail.value) return
+  const nextMode: AnswerViewMode = sessionDetail.value.canViewAnswersNow
+    ? 'never'
+    : 'after_submit'
+  applyAnswerViewMode(nextMode)
+}
 
 const toastState = ref({
   isOpen: false,

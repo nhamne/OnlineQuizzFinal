@@ -1,6 +1,8 @@
 const prisma = require("../config/db");
 const ApiError = require("../helpers/apiError");
 const notificationService = require("./notification.service");
+const { ensureExamVariantsSchema } = require("../helpers/examVariantSchema");
+const { canStudentViewAnswers } = require("../helpers/sessionAnswerPolicy");
 
 const formatUserName = (u) =>
   [u?.last_name, u?.first_name].filter(Boolean).join(" ").trim() || u?.email || "Người dùng";
@@ -21,7 +23,7 @@ const formatReport = (r, viewerRole = "student") => {
   const canRevealCorrectAnswers =
     viewerRole === "teacher" ||
     viewerRole === "admin" ||
-    Boolean(r.exam_sessions?.show_answers);
+    canStudentViewAnswers(r.exam_sessions);
 
   return {
     id: r.id,
@@ -77,7 +79,16 @@ const formatReport = (r, viewerRole = "student") => {
 const REPORT_INCLUDE = {
   reporter: { select: { id: true, first_name: true, last_name: true, email: true, role: true } },
   target_teacher: { select: { id: true, first_name: true, last_name: true, email: true } },
-  exam_sessions: { select: { id: true, name: true, exam_id: true, show_answers: true } },
+  exam_sessions: {
+    select: {
+      id: true,
+      name: true,
+      exam_id: true,
+      show_answers: true,
+      answer_view_mode: true,
+      end_time: true,
+    },
+  },
   questions: {
     include: {
       answers: { orderBy: { id: "asc" } },
@@ -110,6 +121,7 @@ const assertStudentHasSessionAccess = async (studentId, sessionId) => {
 };
 
 const createReport = async (reporterId, payload, reporterRoleInput = null) => {
+  await ensureExamVariantsSchema();
   const uid = Number(reporterId);
   let reporterRole = reporterRoleInput;
   if (!reporterRole) {
@@ -324,6 +336,7 @@ const createReport = async (reporterId, payload, reporterRoleInput = null) => {
 };
 
 const getMyReports = async (userId, viewerRole = "student") => {
+  await ensureExamVariantsSchema();
   const rows = await prisma.reports.findMany({
     where: { reporter_id: Number(userId) },
     orderBy: { created_at: "desc" },
@@ -333,6 +346,7 @@ const getMyReports = async (userId, viewerRole = "student") => {
 };
 
 const getTeacherInboxReports = async (teacherId) => {
+  await ensureExamVariantsSchema();
   const rows = await prisma.reports.findMany({
     where: {
       target_role: "teacher",
@@ -345,6 +359,7 @@ const getTeacherInboxReports = async (teacherId) => {
 };
 
 const resolveTeacherReport = async (reportId, teacherId, payload) => {
+  await ensureExamVariantsSchema();
   const rid = Number(reportId);
   const tid = Number(teacherId);
   if (!Number.isInteger(rid) || rid <= 0) {
@@ -531,6 +546,7 @@ const resolveTeacherReport = async (reportId, teacherId, payload) => {
 };
 
 const getAdminInboxReports = async () => {
+  await ensureExamVariantsSchema();
   const rows = await prisma.reports.findMany({
     where: { target_role: "admin" },
     orderBy: [{ status: "asc" }, { created_at: "desc" }],
@@ -540,6 +556,7 @@ const getAdminInboxReports = async () => {
 };
 
 const resolveAdminReport = async (reportId, payload) => {
+  await ensureExamVariantsSchema();
   const rid = Number(reportId);
   if (!Number.isInteger(rid) || rid <= 0) {
     throw new ApiError(400, "Mã báo cáo không hợp lệ");

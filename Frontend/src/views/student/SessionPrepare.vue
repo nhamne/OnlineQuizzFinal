@@ -77,7 +77,11 @@
           <div class="flex items-center justify-between sm:flex-col sm:items-start gap-1">
             <span class="text-gray-500 text-xs">Số lượt làm bài</span>
             <span class="font-bold text-primary">
-              {{ sessionDetail.attemptsUsed }} / {{ sessionDetail.maxAttempts }} lượt
+              {{
+                sessionDetail.isUnlimitedAttempts || sessionDetail.maxAttempts === 0
+                  ? `${sessionDetail.attemptsUsed} lượt (Không giới hạn)`
+                  : `${sessionDetail.attemptsUsed} / ${sessionDetail.maxAttempts} lượt`
+              }}
             </span>
           </div>
           <div class="flex items-center justify-between sm:flex-col sm:items-start gap-1">

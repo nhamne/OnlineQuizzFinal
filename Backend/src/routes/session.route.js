@@ -14,6 +14,7 @@ router.get("/:id/integrity/:participantId", sessionController.getParticipantInte
 router.post("/:id/participants/action", sessionController.participantsAction);
 router.post("/", sessionController.createSession);
 router.put("/:id", sessionController.updateSession);
+router.patch("/:id/answer-visibility", sessionController.updateAnswerVisibility);
 router.delete("/:id", sessionController.deleteSession);
 
 module.exports = router;

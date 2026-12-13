@@ -40,6 +40,23 @@ const ensureExamVariantsSchema = async () => {
         ALTER TABLE public.exam_participants
         ADD COLUMN IF NOT EXISTS variant_id INT NULL REFERENCES public.exam_variants(id) ON DELETE SET NULL
       `;
+      await prisma.$executeRaw`
+        ALTER TABLE public.exam_sessions
+        ADD COLUMN IF NOT EXISTS answer_view_mode VARCHAR(30) NOT NULL DEFAULT 'never'
+      `;
+      await prisma.$executeRaw`
+        UPDATE public.exam_sessions
+        SET answer_view_mode = 'after_submit'
+        WHERE show_answers = TRUE AND answer_view_mode = 'never'
+      `;
+      await prisma.$executeRaw`
+        ALTER TABLE public.exams
+        ADD COLUMN IF NOT EXISTS archived_at TIMESTAMP(6) NULL
+      `;
+      await prisma.$executeRaw`
+        CREATE INDEX IF NOT EXISTS idx_exams_teacher_archived
+        ON public.exams (teacher_id, archived_at)
+      `;
       schemaReady = true;
     } catch (err) {
       ensurePromise = null;

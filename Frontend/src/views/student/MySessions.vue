@@ -99,7 +99,16 @@
           <div>Kết thúc: <strong>{{ item.finishAt }}</strong></div>
           <div class="flex items-center justify-between pt-1">
             <span>Thời lượng: <strong>{{ item.time }} phút</strong></span>
-            <span>Lượt làm: <strong>{{ item.attemptsUsed }}/{{ item.maxAttempts }}</strong></span>
+            <span>
+              Lượt làm:
+              <strong>
+                {{
+                  item.isUnlimitedAttempts || item.maxAttempts === 0
+                    ? `${item.attemptsUsed} / Không giới hạn`
+                    : `${item.attemptsUsed}/${item.maxAttempts}`
+                }}
+              </strong>
+            </span>
           </div>
         </div>
       </div>
@@ -129,7 +138,13 @@
             <td class="text-gray-600">{{ item.nameClass }}</td>
             <td class="text-gray-600">{{ item.startAt }}</td>
             <td class="text-gray-600">{{ item.time }} phút</td>
-            <td class="text-center font-medium">{{ item.attemptsUsed }}/{{ item.maxAttempts }}</td>
+            <td class="text-center font-medium">
+              {{
+                item.isUnlimitedAttempts || item.maxAttempts === 0
+                  ? `${item.attemptsUsed} / Không giới hạn`
+                  : `${item.attemptsUsed}/${item.maxAttempts}`
+              }}
+            </td>
             <td>
               <span
                 class="px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap"

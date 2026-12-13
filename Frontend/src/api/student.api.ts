@@ -59,6 +59,7 @@ export interface StudentSessionItemDto {
   questionCount: number
   hasPassword: boolean
   maxAttempts: number
+  isUnlimitedAttempts?: boolean
   attemptsUsed: number
   status: 'upcoming' | 'ongoing' | 'finished'
   statusLabel: string
@@ -160,6 +161,9 @@ export interface StudentResultDetailDto {
     score: number
     grade: string
     showAnswers: boolean
+    answerViewMode?: 'never' | 'after_submit' | 'after_session_end'
+    sessionEnded?: boolean
+    sessionEndTime?: string
     violationCount: number
   }
   questions: {

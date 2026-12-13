@@ -44,8 +44,59 @@
       </div>
     </div>
 
+    <!-- Tab chuyển đổi Đang hoạt động / Đã lưu trữ -->
+    <div class="mt-4 sm:mt-5 flex items-center gap-2 border-b border-gray-200">
+      <button
+        type="button"
+        @click="activeArchiveTab = 'active'"
+        class="px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors cursor-pointer inline-flex items-center gap-2 -mb-px"
+        :class="
+          activeArchiveTab === 'active'
+            ? 'border-primary text-primary'
+            : 'border-transparent text-gray-500 hover:text-gray-700'
+        "
+      >
+        <span>Đang hoạt động</span>
+        <span
+          class="px-2 py-0.5 rounded-full text-xs font-bold"
+          :class="activeArchiveTab === 'active' ? 'bg-primary/10 text-primary' : 'bg-gray-100 text-gray-600'"
+        >
+          {{ activeExamsCount }}
+        </span>
+      </button>
+      <button
+        type="button"
+        @click="activeArchiveTab = 'archived'"
+        class="px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors cursor-pointer inline-flex items-center gap-2 -mb-px"
+        :class="
+          activeArchiveTab === 'archived'
+            ? 'border-amber-600 text-amber-700'
+            : 'border-transparent text-gray-500 hover:text-gray-700'
+        "
+      >
+        <Icon name="archive" size="16" />
+        <span>Đã lưu trữ</span>
+        <span
+          class="px-2 py-0.5 rounded-full text-xs font-bold"
+          :class="activeArchiveTab === 'archived' ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-600'"
+        >
+          {{ archivedExamsCount }}
+        </span>
+      </button>
+    </div>
+
+    <div
+      v-if="activeArchiveTab === 'archived'"
+      class="mt-3 px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-xs sm:text-sm text-amber-800 flex items-start gap-2.5"
+    >
+      <Icon name="info-circle" size="18" class="text-amber-600 shrink-0 mt-0.5" />
+      <span>
+        Các đề thi đã từng sử dụng trong ca thi sẽ được chuyển vào <strong>Đã lưu trữ</strong> thay vì xóa vĩnh viễn nhằm bảo toàn toàn bộ bảng điểm, bài làm và lịch sử thi của học sinh. Bạn có thể bấm <strong>Khôi phục</strong> bất cứ lúc nào.
+      </span>
+    </div>
+
     <!-- Thanh tìm kiếm & lọc & hành động -->
-    <div class="mt-4 sm:mt-6 w-full flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-2.5 sm:gap-3">
+    <div class="mt-4 w-full flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-2.5 sm:gap-3">
       <!-- Tìm kiếm (+ Reload trên mobile) -->
       <div class="flex items-center gap-2 flex-1 min-w-0">
         <Search v-model="searchQuery" placeholder="Tìm kiếm đề thi..." class="flex-1 min-w-0" />
@@ -146,7 +197,13 @@
           </tr>
           <tr v-else-if="filteredExams.length === 0">
             <td colspan="5" class="px-4 py-10 text-center text-sm text-gray-400">
-              {{ listExam.length === 0 ? 'Chưa có đề thi nào. Hãy tạo đề thi đầu tiên!' : 'Không tìm thấy đề thi phù hợp.' }}
+              {{
+                activeArchiveTab === 'archived'
+                  ? 'Chưa có đề thi nào trong mục Lưu trữ.'
+                  : listExam.length === 0
+                    ? 'Chưa có đề thi nào. Hãy tạo đề thi đầu tiên!'
+                    : 'Không tìm thấy đề thi phù hợp.'
+              }}
             </td>
           </tr>
           <tr
@@ -166,7 +223,7 @@
             </td>
             <td>
               <div class="flex flex-col gap-0.5">
-                <div class="flex items-center gap-2">
+                <div class="flex items-center gap-2 flex-wrap">
                   <span class="text-black/80 text-sm sm:text-base font-semibold whitespace-nowrap">{{ item.nameExam }}</span>
                   <span
                     v-if="(item.variantCount || 1) > 1"
@@ -174,9 +231,32 @@
                   >
                     {{ item.variantCount }} mã đề
                   </span>
+                  <span
+                    v-if="(item.runningSessionCount || 0) > 0"
+                    class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap"
+                    :title="item.deleteBlockedReason"
+                  >
+                    Đang thi ({{ item.runningSessionCount }} ca)
+                  </span>
+                  <span
+                    v-else-if="(item.upcomingSessionCount || 0) > 0"
+                    class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap"
+                    :title="item.deleteBlockedReason"
+                  >
+                    Sắp thi ({{ item.upcomingSessionCount }} ca)
+                  </span>
+                  <span
+                    v-else-if="(item.sessionCount || 0) > 0"
+                    class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200 whitespace-nowrap"
+                  >
+                    Đã dùng ({{ item.sessionCount }} ca)
+                  </span>
                 </div>
                 <span class="text-gray-400 text-[11px] sm:text-xs uppercase whitespace-nowrap">
                   Thời gian thi: {{ item.time }} • {{ item.questionCount }} câu{{ (item.variantCount || 1) > 1 ? '/mã' : '' }}
+                  <template v-if="item.isArchived && item.archivedAt">
+                    • Lưu trữ ngày {{ item.archivedAt }}
+                  </template>
                 </span>
               </div>
             </td>
@@ -185,31 +265,68 @@
               <span
                 class="px-2.5 py-1 rounded-full text-[11px] uppercase font-semibold whitespace-nowrap"
                 :class="
-                  item.status === 'Xuất bản'
-                    ? ' bg-green-100/80 text-green-700 '
-                    : 'bg-amber-100/80 text-amber-600'
+                  item.isArchived
+                    ? 'bg-slate-100 text-slate-600'
+                    : item.status === 'Xuất bản'
+                      ? 'bg-green-100/80 text-green-700'
+                      : 'bg-amber-100/80 text-amber-600'
                 "
                 >{{ item.status }}</span
               >
             </td>
             <td class="whitespace-nowrap">
               <div class="flex justify-end items-center gap-3">
-                <button
-                  type="button"
-                  @click.stop="router.push({ path: `/teacher/exam-manage/${item.id}`, query: { edit: '1' } })"
-                  class="text-gray-500 hover:text-primary transition-colors cursor-pointer"
-                  title="Chỉnh sửa đề thi"
-                >
-                  <Icon name="edit" size="18"></Icon>
-                </button>
-                <button
-                  type="button"
-                  @click.stop="handleDeleteExam(item.id)"
-                  class="text-gray-500 hover:text-red-500 transition-colors cursor-pointer"
-                  title="Xóa đề thi"
-                >
-                  <Icon name="trash" size="18"></Icon>
-                </button>
+                <template v-if="item.isArchived">
+                  <button
+                    type="button"
+                    @click.stop="handleRestoreExam(item)"
+                    class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition-colors cursor-pointer"
+                    title="Khôi phục đề thi về danh sách hoạt động"
+                  >
+                    <Icon name="reload" size="14"></Icon>
+                    <span>Khôi phục</span>
+                  </button>
+                  <button
+                    v-if="item.canHardDelete"
+                    type="button"
+                    @click.stop="handleDeleteExam(item)"
+                    class="text-gray-500 hover:text-red-500 transition-colors cursor-pointer"
+                    title="Xóa vĩnh viễn đề thi"
+                  >
+                    <Icon name="trash" size="18"></Icon>
+                  </button>
+                </template>
+                <template v-else>
+                  <button
+                    type="button"
+                    @click.stop="router.push({ path: `/teacher/exam-manage/${item.id}`, query: { edit: '1' } })"
+                    class="text-gray-500 hover:text-primary transition-colors cursor-pointer"
+                    title="Chỉnh sửa đề thi"
+                  >
+                    <Icon name="edit" size="18"></Icon>
+                  </button>
+                  <button
+                    type="button"
+                    @click.stop="handleDeleteExam(item)"
+                    :class="
+                      (item.activeSessionCount || 0) > 0
+                        ? 'text-gray-300 cursor-not-allowed'
+                        : item.canArchive
+                          ? 'text-amber-600 hover:text-amber-700 cursor-pointer'
+                          : 'text-gray-500 hover:text-red-500 cursor-pointer'
+                    "
+                    class="transition-colors"
+                    :title="
+                      (item.activeSessionCount || 0) > 0
+                        ? item.deleteBlockedReason || 'Đề đang gắn ca thi nên không thể xóa'
+                        : item.canArchive
+                          ? 'Lưu trữ đề thi (đã có lịch sử ca thi, bảo toàn điểm học sinh)'
+                          : 'Xóa vĩnh viễn đề thi'
+                    "
+                  >
+                    <Icon :name="item.canArchive ? 'archive' : 'trash'" size="18"></Icon>
+                  </button>
+                </template>
               </div>
             </td>
           </tr>
@@ -220,12 +337,8 @@
     <PopupConfirm
       v-model="isOpen"
       variant="warning"
-      :message="
-        isBulkDeleting
-          ? `Bạn có chắc chắn muốn xóa ${selectedIds.length} đề thi đã chọn không?`
-          : `Bạn có chắc chắn muốn xóa đề thi ${nameExam} không?`
-      "
-      title="Xóa đề thi"
+      :message="confirmModalMessage"
+      :title="confirmModalTitle"
       @confirm="confirmDeleteExam"
     ></PopupConfirm>
 
@@ -262,6 +375,7 @@ import {
   bulkDeleteExamsApi,
   deleteExamApi,
   getExamsApi,
+  restoreExamApi,
   type ExamItemDto,
   type ExamStatsDto,
 } from '@/api/exam.api'
@@ -285,14 +399,21 @@ const showToast = (
 }
 
 const searchQuery = ref('')
+const activeArchiveTab = ref<'active' | 'archived'>('active')
 const selecedSubject = ref('all')
 const selecedStatus = ref('all')
 const selecedSetting = ref('')
 const isLoading = ref(false)
 const selectedIds = ref<number[]>([])
-const deletingExamId = ref<number | null>(null)
+const deletingExam = ref<ExamItemDto | null>(null)
 const isBulkDeleting = ref(false)
-const nameExam = ref('')
+
+watch(activeArchiveTab, () => {
+  selectedIds.value = []
+})
+
+const activeExamsCount = computed(() => listExam.value.filter((e) => !e.isArchived).length)
+const archivedExamsCount = computed(() => listExam.value.filter((e) => e.isArchived).length)
 
 const listExam = ref<ExamItemDto[]>([])
 const examStats = ref<ExamStatsDto>({
@@ -341,14 +462,19 @@ const listStatus = [
 const filteredExams = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
   return listExam.value.filter((item) => {
+    const matchesArchiveTab =
+      activeArchiveTab.value === 'archived' ? Boolean(item.isArchived) : !item.isArchived
+    if (!matchesArchiveTab) return false
     if (selecedSubject.value !== 'all' && item.nameSubject !== selecedSubject.value) {
       return false
     }
-    if (selecedStatus.value === 'published' && !item.isPublic) {
-      return false
-    }
-    if (selecedStatus.value === 'draft' && item.isPublic) {
-      return false
+    if (activeArchiveTab.value === 'active') {
+      if (selecedStatus.value === 'published' && !item.isPublic) {
+        return false
+      }
+      if (selecedStatus.value === 'draft' && item.isPublic) {
+        return false
+      }
     }
     if (q) {
       const matchName = item.nameExam.toLowerCase().includes(q)
@@ -389,8 +515,26 @@ const toggleSelectOne = (id: number) => {
 }
 
 const listConfig = ref([
-  { key: 'delete', name: 'Xóa mục đã chọn', icon: 'trash' },
+  { key: 'delete', name: 'Xóa / Lưu trữ mục đã chọn', icon: 'trash' },
 ])
+
+const confirmModalTitle = computed(() => {
+  if (isBulkDeleting.value) return 'Xóa / Lưu trữ đề thi đã chọn'
+  if (deletingExam.value?.canArchive) return 'Lưu trữ đề thi'
+  return 'Xóa vĩnh viễn đề thi'
+})
+
+const confirmModalMessage = computed(() => {
+  if (isBulkDeleting.value) {
+    return `Bạn muốn xử lý ${selectedIds.value.length} đề thi đã chọn? Đề chưa gắn ca thi sẽ bị xóa vĩnh viễn; đề đã có lịch sử ca thi kết thúc sẽ được chuyển sang mục Lưu trữ để bảo toàn điểm học sinh; đề đang/sắp thi sẽ tự động được giữ lại.`
+  }
+  const target = deletingExam.value
+  if (!target) return ''
+  if (target.canArchive) {
+    return `Đề thi "${target.nameExam}" đã từng dùng cho ${target.sessionCount || 0} ca thi. Để bảo toàn điểm số và bài làm của học sinh, đề sẽ được chuyển vào mục Đã lưu trữ thay vì xóa vĩnh viễn. Tiếp tục?`
+  }
+  return `Bạn có chắc chắn muốn xóa vĩnh viễn đề thi "${target.nameExam}" không? Hành động này không thể hoàn tác.`
+})
 
 watch(selecedSetting, async (action) => {
   if (!action) return
@@ -401,15 +545,34 @@ watch(selecedSetting, async (action) => {
   }
   if (action === 'delete') {
     isBulkDeleting.value = true
+    deletingExam.value = null
     isOpen.value = true
   }
 })
 
-const handleDeleteExam = (id: number) => {
+const handleDeleteExam = (item: ExamItemDto) => {
+  if ((item.activeSessionCount || 0) > 0) {
+    showToast(
+      'warning',
+      'Không thể xóa đề thi',
+      item.deleteBlockedReason ||
+        'Đề thi đang được dùng cho ca thi đang diễn ra hoặc sắp diễn ra.',
+    )
+    return
+  }
   isBulkDeleting.value = false
-  deletingExamId.value = id
-  nameExam.value = listExam.value.find((item) => item.id === id)?.nameExam || ''
+  deletingExam.value = item
   isOpen.value = true
+}
+
+const handleRestoreExam = async (item: ExamItemDto) => {
+  try {
+    const res = await restoreExamApi(item.id)
+    showToast('success', 'Đã khôi phục đề thi', res.message)
+    await fetchExams()
+  } catch (error: any) {
+    showToast('error', 'Khôi phục thất bại', error.message || 'Không thể khôi phục đề thi')
+  }
 }
 
 const handleExportExamsCsv = () => {
@@ -441,16 +604,25 @@ const confirmDeleteExam = async () => {
     if (isBulkDeleting.value) {
       const res = await bulkDeleteExamsApi(selectedIds.value)
       selectedIds.value = []
-      showToast('success', 'Đã xóa', `Đã xóa ${res.deletedCount} đề thi.`)
-    } else if (deletingExamId.value !== null) {
-      await deleteExamApi(deletingExamId.value)
-      selectedIds.value = selectedIds.value.filter((id) => id !== deletingExamId.value)
-      showToast('success', 'Đã xóa', `Đã xóa đề thi "${nameExam.value}".`)
-      deletingExamId.value = null
+      showToast(
+        res.skippedCount > 0 ? 'warning' : 'success',
+        'Hoàn tất xử lý đề thi',
+        res.message,
+      )
+    } else if (deletingExam.value !== null) {
+      const target = deletingExam.value
+      const res = await deleteExamApi(target.id)
+      selectedIds.value = selectedIds.value.filter((id) => id !== target.id)
+      showToast(
+        'success',
+        res.action === 'archived' ? 'Đã lưu trữ đề thi' : 'Đã xóa đề thi',
+        res.message,
+      )
+      deletingExam.value = null
     }
     await fetchExams()
   } catch (error: any) {
-    showToast('error', 'Xóa thất bại', error.message || 'Không thể xóa đề thi')
+    showToast('error', 'Thao tác thất bại', error.message || 'Không thể xóa đề thi')
   }
 }
 </script>

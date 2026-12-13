@@ -88,6 +88,7 @@ model exam_sessions {
   start_time        DateTime            @default(now()) @db.Timestamp(6)
   end_time          DateTime            @default(now()) @db.Timestamp(6)
   show_answers      Boolean?            @default(false)
+  answer_view_mode  String              @default("never") @db.VarChar(30)
   is_shuffled       Boolean?            @default(false)
   note              String?
   max_attempts      Int?                @default(1)
@@ -108,6 +109,7 @@ model exams {
   duration              Int
   variant_count         Int             @default(1)
   questions_per_variant Int?
+  archived_at           DateTime?       @db.Timestamp(6)
   exam_sessions         exam_sessions[]
   exam_variants         exam_variants[]
   categories            categories?     @relation(fields: [category_id], references: [id], onDelete: Cascade, onUpdate: NoAction)

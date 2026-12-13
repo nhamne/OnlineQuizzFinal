@@ -5,6 +5,15 @@ const { ensureExamVariantsSchema } = require("../helpers/examVariantSchema");
 const notificationService = require("./notification.service");
 const emailService = require("./email.service");
 const { formatDateTimeVN } = require("../helpers/dateFormat");
+const {
+  ANSWER_VIEW_MODES,
+  resolveAnswerViewMode,
+  parseAnswerViewModePayload,
+  canStudentViewAnswers,
+  getAnswerViewModeLabel,
+  parseMaxAttemptsPayload,
+  isUnlimitedAttempts,
+} = require("../helpers/sessionAnswerPolicy");
 
 const PARTICIPANT_STATUS_LABEL = {
   not_started: "Chưa làm",
@@ -53,6 +62,14 @@ const formatSessionItem = (session) => {
     isParticipantSubmitted(p.status),
   ).length;
 
+  const answerViewMode = resolveAnswerViewMode(session);
+  const canViewAnswersNow = canStudentViewAnswers(session);
+  const rawMaxAttempts =
+    session.max_attempts === null || session.max_attempts === undefined
+      ? 1
+      : Number(session.max_attempts);
+  const unlimitedAttempts = isUnlimitedAttempts(rawMaxAttempts);
+
   return {
     id: session.id,
     nameSession: session.name,
@@ -71,10 +88,14 @@ const formatSessionItem = (session) => {
     password: session.password || "",
     startTime: session.start_time ? session.start_time.toISOString() : "",
     endTime: session.end_time ? session.end_time.toISOString() : "",
-    showAnswers: Boolean(session.show_answers),
+    showAnswers: canViewAnswersNow,
+    answerViewMode,
+    answerViewModeLabel: getAnswerViewModeLabel(answerViewMode),
+    canViewAnswersNow,
     isShuffled: Boolean(session.is_shuffled),
-    maxAttempts: session.max_attempts ?? 1,
-    allowRetake: (session.max_attempts ?? 1) > 1,
+    maxAttempts: rawMaxAttempts,
+    isUnlimitedAttempts: unlimitedAttempts,
+    allowRetake: unlimitedAttempts || rawMaxAttempts > 1,
     note: session.note || "",
     status,
     statusKey,
@@ -145,7 +166,7 @@ const getSessionFormOptions = async (teacherId) => {
       select: { id: true, name: true },
     }),
     prisma.exams.findMany({
-      where: { teacher_id: numericTeacherId, is_public: true },
+      where: { teacher_id: numericTeacherId, is_public: true, archived_at: null },
       orderBy: { id: "desc" },
       select: {
         id: true,
@@ -223,12 +244,13 @@ const validateSessionPayload = async (payload, teacherId, existingSession = null
     typeof payload?.password === "string" && payload.password.trim()
       ? payload.password.trim()
       : null;
-  const showAnswers = Boolean(payload?.showAnswers);
+  const answerViewMode = parseAnswerViewModePayload(
+    payload,
+    existingSession ? resolveAnswerViewMode(existingSession) : ANSWER_VIEW_MODES.NEVER,
+  );
+  const showAnswers = answerViewMode === ANSWER_VIEW_MODES.AFTER_SUBMIT;
   const isShuffled = Boolean(payload?.isShuffled);
-  const allowRetake = Boolean(payload?.allowRetake);
-  const maxAttempts = allowRetake
-    ? Math.max(2, Number(payload?.maxAttempts) || 3)
-    : 1;
+  const maxAttempts = parseMaxAttemptsPayload(payload);
   const note = typeof payload?.note === "string" ? payload.note.trim() : "";
 
   if (!name) {
@@ -281,6 +303,12 @@ const validateSessionPayload = async (payload, teacherId, existingSession = null
 
   if (!exam || exam.teacher_id !== numericTeacherId) {
     throw new ApiError(403, "Đề thi không hợp lệ");
+  }
+  if (exam.archived_at) {
+    throw new ApiError(
+      400,
+      "Đề thi này đang ở mục Lưu trữ. Vui lòng khôi phục đề thi trước khi gán cho ca thi mới.",
+    );
   }
   if (!exam.is_public) {
     throw new ApiError(400, "Chỉ được chọn đề thi đã xuất bản cho ca thi");
@@ -339,6 +367,7 @@ const validateSessionPayload = async (payload, teacherId, existingSession = null
     endTime,
     password,
     showAnswers,
+    answerViewMode,
     isShuffled,
     maxAttempts,
     note,
@@ -375,6 +404,7 @@ const SESSION_DETAIL_INCLUDE = {
 };
 
 const createSession = async (payload, teacherId) => {
+  await ensureExamVariantsSchema();
   const numericTeacherId = Number(teacherId);
   const data = await validateSessionPayload(payload, numericTeacherId);
 
@@ -388,6 +418,7 @@ const createSession = async (payload, teacherId) => {
         start_time: data.startTime,
         end_time: data.endTime,
         show_answers: data.showAnswers,
+        answer_view_mode: data.answerViewMode,
         is_shuffled: data.isShuffled,
         max_attempts: data.maxAttempts,
         note: data.note || null,
@@ -517,6 +548,7 @@ const createSession = async (payload, teacherId) => {
 };
 
 const updateSession = async (sessionId, payload, teacherId) => {
+  await ensureExamVariantsSchema();
   const numericTeacherId = Number(teacherId);
   const existing = await findOwnedSession(sessionId, numericTeacherId);
   const { statusKey } = computeSessionStatus(existing.start_time, existing.end_time);
@@ -538,6 +570,7 @@ const updateSession = async (sessionId, payload, teacherId) => {
         start_time: data.startTime,
         end_time: data.endTime,
         show_answers: data.showAnswers,
+        answer_view_mode: data.answerViewMode,
         is_shuffled: data.isShuffled,
         max_attempts: data.maxAttempts,
         note: data.note || null,
@@ -562,6 +595,95 @@ const updateSession = async (sessionId, payload, teacherId) => {
   });
 
   return formatSessionItem(updated);
+};
+
+/**
+ * Cho phép giáo viên thay đổi chế độ hiển thị đáp án (Ẩn / Xem ngay / Sau khi kết thúc ca thi)
+ * ở mọi trạng thái ca thi — kể cả khi ca thi đang diễn ra hoặc đã kết thúc —
+ * mà không ảnh hưởng tới đề thi, thời gian hay bảng điểm đã chấm.
+ */
+const updateSessionAnswerVisibility = async (sessionId, payload, teacherId) => {
+  await ensureExamVariantsSchema();
+  const numericTeacherId = Number(teacherId);
+  const existing = await findOwnedSession(sessionId, numericTeacherId);
+
+  const previousMode = resolveAnswerViewMode(existing);
+  const nextMode = parseAnswerViewModePayload(payload, previousMode);
+  const wasVisibleNow = canStudentViewAnswers(existing);
+
+  const updated = await prisma.exam_sessions.update({
+    where: { id: existing.id },
+    data: {
+      answer_view_mode: nextMode,
+      show_answers: nextMode === ANSWER_VIEW_MODES.AFTER_SUBMIT,
+    },
+    include: SESSION_DETAIL_INCLUDE,
+  });
+
+  const isVisibleNow = canStudentViewAnswers(updated);
+  let notifiedStudentCount = 0;
+
+  // Khi giáo viên vừa mở công bố đáp án cho các học sinh đã nộp bài -> gửi thông báo vào Chuông
+  if (!wasVisibleNow && isVisibleNow) {
+    try {
+      const [teacherUser, submittedParticipants] = await Promise.all([
+        prisma.users.findUnique({
+          where: { id: numericTeacherId },
+          select: { first_name: true, last_name: true, email: true },
+        }),
+        prisma.exam_participants.findMany({
+          where: {
+            session_id: updated.id,
+            status: { in: ["submitted", "Đã nộp bài"] },
+          },
+          orderBy: { attempt_number: "desc" },
+          select: { id: true, student_id: true },
+        }),
+      ]);
+
+      const latestByStudent = new Map();
+      for (const p of submittedParticipants) {
+        if (p.student_id && !latestByStudent.has(p.student_id)) {
+          latestByStudent.set(p.student_id, p.id);
+        }
+      }
+
+      if (latestByStudent.size > 0) {
+        const teacherName =
+          [teacherUser?.last_name, teacherUser?.first_name].filter(Boolean).join(" ").trim() ||
+          teacherUser?.email ||
+          "Giáo viên";
+
+        await notificationService.ensureUserNotificationsTable();
+        const nowKey = Date.now();
+        await prisma.user_notifications.createMany({
+          data: Array.from(latestByStudent.entries()).map(([studentId, participantId]) => ({
+            user_id: studentId,
+            category: "exam_session",
+            severity: "info",
+            sender_role: "teacher",
+            sender_name: teacherName.slice(0, 120),
+            title: `Đã công bố đáp án: ${updated.name}`.slice(0, 200),
+            content: `GV ${teacherName} vừa mở quyền xem đáp án chi tiết cho ca thi "${updated.name}". Bạn có thể vào xem lại bài làm ngay bây giờ.`,
+            action_url: `/student/results/${participantId}`,
+            action_label: "Xem đáp án",
+            ref_key: `session_answers:${updated.id}:${nowKey}`.slice(0, 120),
+          })),
+        });
+        notifiedStudentCount = latestByStudent.size;
+      }
+    } catch (notifyErr) {
+      console.warn(
+        "[Session] Không thể gửi thông báo công bố đáp án:",
+        notifyErr?.message || notifyErr,
+      );
+    }
+  }
+
+  return {
+    ...formatSessionItem(updated),
+    notifiedStudentCount,
+  };
 };
 
 const deleteSession = async (sessionId, teacherId) => {
@@ -857,6 +979,7 @@ module.exports = {
   getSessionDetail,
   createSession,
   updateSession,
+  updateSessionAnswerVisibility,
   deleteSession,
   handleParticipantsAction,
 };
