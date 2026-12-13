@@ -82,7 +82,15 @@
             <span
               class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-gray-100 text-gray-600 border border-gray-200/60 font-mono"
             >
-              Mã đề: {{ examData.code }}
+              Mã bộ đề: {{ examData.code }}
+            </span>
+
+            <span
+              v-if="hasVariants"
+              class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200/70"
+            >
+              <Icon name="copy" size="13" />
+              <span>{{ examData.variants.length }} mã đề</span>
             </span>
           </div>
 
@@ -115,7 +123,9 @@
               <Icon name="document" size="15" class="text-primary shrink-0" />
               <span
                 >Số lượng:
-                <strong class="text-gray-800 font-semibold">{{ examData.questions.length }} câu hỏi</strong></span
+                <strong class="text-gray-800 font-semibold">
+                  {{ displayedQuestions.length }} câu hỏi{{ hasVariants && activeVariantCode ? `/mã (kho ${examData.questions.length} câu)` : '' }}
+                </strong></span
               >
             </div>
             <span class="text-gray-300 hidden sm:inline">•</span>
@@ -245,6 +255,55 @@
     <div class="grid grid-cols-1 lg:grid-cols-[1fr_300px] xl:grid-cols-[1fr_320px] gap-6 items-start">
       <!-- LEFT: Filter Toolbar + Questions List -->
       <div class="flex flex-col gap-4 sm:gap-5 min-w-0">
+        <!-- Variant Switcher Bar (chỉ hiện khi bộ đề có nhiều mã đề) -->
+        <div
+          v-if="hasVariants && !isEditMode"
+          class="bg-indigo-50/60 rounded-2xl border border-indigo-200/70 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
+              <Icon name="copy" size="18" />
+            </div>
+            <div class="min-w-0">
+              <div class="text-sm font-bold text-indigo-950">
+                {{ activeVariantCode ? `Đang xem Mã đề ${activeVariantCode}` : 'Đang xem toàn bộ kho câu hỏi của bộ đề' }}
+              </div>
+              <p class="text-xs text-indigo-700/80">
+                Bộ đề gồm {{ examData.variants.length }} mã đề riêng biệt • Mỗi thí sinh trong ca thi nhận 1 mã đề khác nhau
+              </p>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2 shrink-0 no-print">
+            <button
+              type="button"
+              @click="stepVariant(-1)"
+              :disabled="currentVariantIndex <= 0"
+              class="h-10 px-2.5 rounded-lg border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-100/60 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold cursor-pointer transition-colors"
+              title="Mã đề trước"
+            >
+              <Icon name="chevron-left" size="16" />
+            </button>
+            <DropdownFilter
+              v-model="selectedVariantKey"
+              :list="variantFilterOptions"
+              icon="copy"
+              class="w-48 sm:w-52 shrink-0"
+              button-class="mt-0"
+              menu-class="!min-w-[200px] max-h-64 overflow-y-auto"
+            />
+            <button
+              type="button"
+              @click="stepVariant(1)"
+              :disabled="currentVariantIndex < 0 || currentVariantIndex >= examData.variants.length - 1"
+              class="h-10 px-2.5 rounded-lg border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-100/60 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold cursor-pointer transition-colors"
+              title="Mã đề tiếp theo"
+            >
+              <Icon name="chevron-right" size="16" />
+            </button>
+          </div>
+        </div>
+
         <!-- Toolbar: Search + Difficulty Filter + Add Question Button -->
         <div
           class="bg-white rounded-2xl border border-gray-200/80 shadow-2xs p-4 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 no-print"
@@ -474,14 +533,14 @@
             <div
               class="px-2.5 py-0.5 rounded-full text-xs font-bold text-sky-600 bg-sky-50 border border-sky-100"
             >
-              {{ examData.questions.length }} câu
+              {{ displayedQuestions.length }} câu
             </div>
           </div>
 
           <!-- Numbers Grid (5 Columns) -->
-          <div v-if="examData.questions.length > 0" class="grid grid-cols-5 gap-2">
+          <div v-if="displayedQuestions.length > 0" class="grid grid-cols-5 gap-2">
             <button
-              v-for="q in examData.questions"
+              v-for="q in displayedQuestions"
               :key="q.id"
               type="button"
               @click="scrollToQuestion(q.questionNumber)"
@@ -758,6 +817,7 @@ import {
   updateExamApi,
   type BankSubjectMatrixDto,
   type ExamDetailDto,
+  type ExamVariantDto,
 } from '@/api/exam.api'
 import { rebalancePointsPreservingWeights } from '@/utils/questionParser'
 
@@ -801,6 +861,9 @@ interface ExamMeta {
   isPublic: boolean
   duration: number
   time: string
+  variantCount: number
+  questionsPerVariant: number
+  variants: ExamVariantDto[]
   createdAt: string
   usedSessions: UsedSession[]
   questions: ExamQuestion[]
@@ -825,6 +888,7 @@ const loadError = ref('')
 const showAnswerKey = ref(true)
 const questionSearch = ref('')
 const difficultyFilter = ref<string>('all')
+const selectedVariantKey = ref<string>('all')
 const activeQuestionNumber = ref<number>(1)
 const subjectsList = ref<BankSubjectMatrixDto[]>([])
 
@@ -863,6 +927,9 @@ const createEmptyExam = (): ExamMeta => ({
   isPublic: false,
   duration: 60,
   time: '60 phút',
+  variantCount: 1,
+  questionsPerVariant: 0,
+  variants: [],
   createdAt: '',
   usedSessions: [],
   questions: [],
@@ -881,6 +948,9 @@ const mapDtoToExamMeta = (dto: ExamDetailDto): ExamMeta => ({
   isPublic: dto.isPublic,
   duration: dto.duration,
   time: dto.time,
+  variantCount: dto.variantCount || 1,
+  questionsPerVariant: dto.questionsPerVariant || (dto.questions || []).length,
+  variants: dto.variants || [],
   createdAt: dto.createdAt,
   usedSessions: dto.usedSessions || [],
   questions: (dto.questions || []).map((q) => ({
@@ -917,8 +987,10 @@ const fetchExamDetail = async () => {
     ])
     subjectsList.value = subjects
     examData.value = mapDtoToExamMeta(detail)
-    if (examData.value.questions.length > 0) {
-      activeQuestionNumber.value = examData.value.questions[0]!.questionNumber
+    selectedVariantKey.value =
+      examData.value.variants.length > 1 ? String(examData.value.variants[0]!.id) : 'all'
+    if (displayedQuestions.value.length > 0) {
+      activeQuestionNumber.value = displayedQuestions.value[0]!.questionNumber
     }
     if (route.query.edit === '1') {
       startEditExamInfo()
@@ -995,9 +1067,53 @@ watch(
   },
 )
 
+const hasVariants = computed(() => examData.value.variants.length > 1)
+
+const variantFilterOptions = computed(() => [
+  ...examData.value.variants.map((v) => ({
+    key: String(v.id),
+    name: `Mã đề ${v.code}`,
+  })),
+  { key: 'all', name: `Tất cả câu trong kho (${examData.value.questions.length})` },
+])
+
+const currentVariantIndex = computed(() => {
+  if (selectedVariantKey.value === 'all') return -1
+  return examData.value.variants.findIndex((v) => String(v.id) === selectedVariantKey.value)
+})
+
+const activeVariantCode = computed(() => {
+  const idx = currentVariantIndex.value
+  return idx >= 0 ? examData.value.variants[idx]!.code : ''
+})
+
+const stepVariant = (delta: number) => {
+  if (!hasVariants.value) return
+  const nextIdx = currentVariantIndex.value + delta
+  if (nextIdx >= 0 && nextIdx < examData.value.variants.length) {
+    selectedVariantKey.value = String(examData.value.variants[nextIdx]!.id)
+  }
+}
+
+const displayedQuestions = computed<ExamQuestion[]>(() => {
+  if (isEditMode.value || !hasVariants.value || selectedVariantKey.value === 'all') {
+    return examData.value.questions
+  }
+  const variant = examData.value.variants.find((v) => String(v.id) === selectedVariantKey.value)
+  if (!variant) return examData.value.questions
+  const qMap = new Map(examData.value.questions.map((q) => [q.id, q]))
+  return variant.questionIds
+    .map((id) => qMap.get(id))
+    .filter((q): q is ExamQuestion => Boolean(q))
+    .map((q, idx) => ({
+      ...q,
+      questionNumber: idx + 1,
+    }))
+})
+
 // Dynamic Total Score
 const totalExamScore = computed(() => {
-  const total = examData.value.questions.reduce((sum, q) => sum + (parseFloat(q.score) || 0), 0)
+  const total = displayedQuestions.value.reduce((sum, q) => sum + (parseFloat(q.score) || 0), 0)
   return Number.isInteger(total) ? total : Number(total.toFixed(2))
 })
 
@@ -1052,7 +1168,7 @@ const saveExamInfo = async () => {
 
 // Filtering Questions
 const filteredQuestions = computed(() => {
-  return examData.value.questions.filter((q) => {
+  return displayedQuestions.value.filter((q) => {
     if (difficultyFilter.value !== 'all' && q.difficulty !== difficultyFilter.value) {
       return false
     }
@@ -1073,7 +1189,8 @@ const filteredQuestionNumbers = computed(() => new Set(filteredQuestions.value.m
 
 // Difficulty Breakdown Stats
 const difficultyStats = computed(() => {
-  const total = examData.value.questions.length || 1
+  const source = displayedQuestions.value
+  const total = source.length || 1
   const levels: { label: DifficultyLevel; barClass: string }[] = [
     { label: 'Dễ', barClass: 'bg-emerald-500' },
     { label: 'Trung bình', barClass: 'bg-sky-500' },
@@ -1081,11 +1198,11 @@ const difficultyStats = computed(() => {
     { label: 'Rất khó', barClass: 'bg-rose-500' },
   ]
   return levels.map((lvl) => {
-    const count = examData.value.questions.filter((q) => q.difficulty === lvl.label).length
+    const count = source.filter((q) => q.difficulty === lvl.label).length
     return {
       label: lvl.label,
       count,
-      percent: examData.value.questions.length === 0 ? 0 : Math.round((count / total) * 100),
+      percent: source.length === 0 ? 0 : Math.round((count / total) * 100),
       barClass: lvl.barClass,
     }
   })

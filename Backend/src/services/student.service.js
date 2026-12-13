@@ -2,6 +2,19 @@ const prisma = require("../config/db");
 const ApiError = require("../helpers/apiError");
 const { formatDateTimeVN, formatDateVN } = require("../helpers/dateFormat");
 const integrityService = require("./integrityTimeline.service");
+const { ensureExamVariantsSchema } = require("../helpers/examVariantSchema");
+
+const resolveParticipantQuestions = (exam, variant) => {
+  const allQuestions = exam?.questions || [];
+  if (!variant || !Array.isArray(variant.question_ids) || variant.question_ids.length === 0) {
+    return allQuestions;
+  }
+  const questionMap = new Map(allQuestions.map((q) => [q.id, q]));
+  const picked = variant.question_ids
+    .map((id) => questionMap.get(Number(id)))
+    .filter(Boolean);
+  return picked.length > 0 ? picked : allQuestions;
+};
 
 const PARTICIPANT_STATUS = {
   NOT_STARTED: "not_started",
@@ -138,6 +151,7 @@ const joinClassByCode = async (studentId, joinCode) => {
 };
 
 const getStudentClassDetail = async (studentId, classId) => {
+  await ensureExamVariantsSchema();
   const sid = Number(studentId);
   const cid = Number(classId);
   if (!Number.isInteger(cid) || cid <= 0) {
@@ -170,6 +184,8 @@ const getStudentClassDetail = async (studentId, classId) => {
                   id: true,
                   name: true,
                   duration: true,
+                  questions_per_variant: true,
+                  variant_count: true,
                   _count: { select: { questions: true } },
                 },
               },
@@ -208,7 +224,7 @@ const getStudentClassDetail = async (studentId, classId) => {
         status: st.label,
         statusKey: st.key,
         duration: `${s.exams?.duration ?? 0} phút`,
-        questionCount: s.exams?._count?.questions ?? 0,
+        questionCount: s.exams?.questions_per_variant || s.exams?._count?.questions || 0,
         startTime: formatDateTimeVN(s.start_time),
         myScore: submitted && submitted.score !== null ? Number(submitted.score) : null,
         myResultId: submitted ? submitted.id : null,
@@ -229,6 +245,7 @@ const getStudentClassDetail = async (studentId, classId) => {
 };
 
 const getStudentSessions = async (studentId) => {
+  await ensureExamVariantsSchema();
   const sid = Number(studentId);
   const memberships = await prisma.class_student.findMany({
     where: { student_id: sid },
@@ -248,6 +265,8 @@ const getStudentSessions = async (studentId) => {
           id: true,
           name: true,
           duration: true,
+          questions_per_variant: true,
+          variant_count: true,
           categories: { select: { name: true } },
           _count: { select: { questions: true } },
         },
@@ -285,7 +304,8 @@ const getStudentSessions = async (studentId) => {
       startTimeIso: s.start_time.toISOString(),
       endTimeIso: s.end_time.toISOString(),
       time: s.exams?.duration ?? 0,
-      questionCount: s.exams?._count?.questions ?? 0,
+      questionCount: s.exams?.questions_per_variant || s.exams?._count?.questions || 0,
+      variantCount: s.exams?.variant_count || 1,
       hasPassword: Boolean(s.password),
       maxAttempts: s.max_attempts ?? 1,
       attemptsUsed: submitted.length,
@@ -341,6 +361,7 @@ const getStudentDashboard = async (studentId, classIdFilter = null) => {
 };
 
 const getStudentSessionDetail = async (studentId, sessionId) => {
+  await ensureExamVariantsSchema();
   const sid = Number(studentId);
   const sessId = Number(sessionId);
   if (!Number.isInteger(sessId) || sessId <= 0) {
@@ -364,6 +385,8 @@ const getStudentSessionDetail = async (studentId, sessionId) => {
           id: true,
           name: true,
           duration: true,
+          questions_per_variant: true,
+          variant_count: true,
           categories: { select: { name: true } },
           _count: { select: { questions: true } },
         },
@@ -401,7 +424,8 @@ const getStudentSessionDetail = async (studentId, sessionId) => {
       .filter(Boolean)
       .join(", "),
     time: session.exams?.duration ?? 0,
-    questionCount: session.exams?._count?.questions ?? 0,
+    questionCount: session.exams?.questions_per_variant || session.exams?._count?.questions || 0,
+    variantCount: session.exams?.variant_count || 1,
     hasPassword: Boolean(session.password),
     maxAttempts,
     attemptsUsed: submitted.length,
@@ -422,6 +446,7 @@ const getStudentSessionDetail = async (studentId, sessionId) => {
 };
 
 const startOrResumeSession = async (studentId, sessionId, passwordInput = "") => {
+  await ensureExamVariantsSchema();
   const sid = Number(studentId);
   const sessId = Number(sessionId);
   if (!Number.isInteger(sessId) || sessId <= 0) {
@@ -442,6 +467,9 @@ const startOrResumeSession = async (studentId, sessionId, passwordInput = "") =>
     include: {
       exams: {
         include: {
+          exam_variants: {
+            orderBy: { id: "asc" },
+          },
           questions: {
             orderBy: { id: "asc" },
             include: {
@@ -457,7 +485,7 @@ const startOrResumeSession = async (studentId, sessionId, passwordInput = "") =>
       exam_participants: {
         where: { student_id: sid },
         orderBy: { attempt_number: "desc" },
-        include: { participant_answer: true },
+        include: { participant_answer: true, exam_variants: true },
       },
     },
   });
@@ -483,6 +511,7 @@ const startOrResumeSession = async (studentId, sessionId, passwordInput = "") =>
     (p) => p.status === PARTICIPANT_STATUS.IN_PROGRESS,
   );
   let isResumedAttempt = Boolean(participant);
+  const examVariants = session.exams.exam_variants || [];
 
   if (!participant) {
     if (session.password && String(passwordInput || "").trim() !== session.password) {
@@ -509,7 +538,7 @@ const startOrResumeSession = async (studentId, sessionId, passwordInput = "") =>
           violation_count: notStarted.violation_count ?? 0,
           start_at: now,
         },
-        include: { participant_answer: true },
+        include: { participant_answer: true, exam_variants: true },
       });
     } else {
       const nextAttempt = (session.exam_participants?.[0]?.attempt_number ?? 0) + 1;
@@ -522,23 +551,46 @@ const startOrResumeSession = async (studentId, sessionId, passwordInput = "") =>
           start_at: now,
           attempt_number: nextAttempt,
         },
-        include: { participant_answer: true },
+        include: { participant_answer: true, exam_variants: true },
       });
     }
+  }
 
+  // Phân phát mã đề không trùng lặp theo thứ tự lượt vào thi (đảm bảo 60 học sinh → 60 mã đề khác nhau)
+  let assignedVariant = participant.exam_variants || null;
+  if (examVariants.length > 0 && !assignedVariant) {
+    const rank = await prisma.exam_participants.count({
+      where: { session_id: session.id, id: { lt: participant.id } },
+    });
+    const shuffledVariants = seededShuffleArray(
+      examVariants,
+      session.id * 7919 + session.exams.id * 31,
+    );
+    assignedVariant = shuffledVariants[rank % shuffledVariants.length];
+    await prisma.exam_participants.update({
+      where: { id: participant.id },
+      data: { variant_id: assignedVariant.id },
+    });
+  }
+
+  const activeQuestions = resolveParticipantQuestions(session.exams, assignedVariant);
+
+  if (!isResumedAttempt) {
+    const variantLabel = assignedVariant ? ` • Mã đề ${assignedVariant.variant_code}` : "";
     await integrityService.logIntegrityEvent(participant.id, {
       eventType: "exam_started",
       severity: "info",
       title: "Bắt đầu làm bài thi",
-      detail: `Lượt thi #${participant.attempt_number || 1} • ${session.exams.duration} phút • ${(session.exams.questions || []).length} câu hỏi`,
+      detail: `Lượt thi #${participant.attempt_number || 1}${variantLabel} • ${session.exams.duration} phút • ${activeQuestions.length} câu hỏi`,
       metadata: {
         attemptNumber: participant.attempt_number || 1,
+        variantCode: assignedVariant?.variant_code || null,
         duration: session.exams.duration,
-        totalQuestions: (session.exams.questions || []).length,
+        totalQuestions: activeQuestions.length,
       },
       createdAt: now,
     });
-  } else if (isResumedAttempt) {
+  } else {
     await integrityService.logIntegrityEvent(participant.id, {
       eventType: "exam_resumed",
       severity: "warning",
@@ -546,6 +598,7 @@ const startOrResumeSession = async (studentId, sessionId, passwordInput = "") =>
       detail: `Khôi phục ${(participant.participant_answer || []).length} đáp án đã lưu`,
       metadata: {
         restoredAnswers: (participant.participant_answer || []).length,
+        variantCode: assignedVariant?.variant_code || null,
       },
       createdAt: now,
     });
@@ -558,7 +611,7 @@ const startOrResumeSession = async (studentId, sessionId, passwordInput = "") =>
     now,
   );
 
-  let questions = (session.exams.questions || []).map((q) => {
+  let questions = activeQuestions.map((q) => {
     const rawAnswers = (q.answers || []).map((a) => ({
       id: a.id,
       content: a.content,
@@ -588,6 +641,7 @@ const startOrResumeSession = async (studentId, sessionId, passwordInput = "") =>
     participantId: participant.id,
     sessionId: session.id,
     examTitle: session.name,
+    variantCode: assignedVariant?.variant_code || null,
     className: session.session_classes
       .map((sc) => sc.classes?.name)
       .filter(Boolean)
@@ -612,6 +666,7 @@ const saveParticipantAnswer = async (studentId, participantId, questionId, answe
   const participant = await prisma.exam_participants.findUnique({
     where: { id: pid },
     include: {
+      exam_variants: true,
       exam_sessions: {
         select: {
           exam_id: true,
@@ -647,15 +702,20 @@ const saveParticipantAnswer = async (studentId, participantId, questionId, answe
   // Ghi nhận lịch sử chọn / đổi đáp án (bỏ qua nếu bấm lại đúng đáp án đang chọn)
   if (previousAnswerId !== aid) {
     try {
+      const variantQuestionIds = Array.isArray(participant.exam_variants?.question_ids)
+        ? participant.exam_variants.question_ids.map(Number)
+        : null;
       const examId = participant.exam_sessions?.exam_id;
       const [examQuestions, questionDetail] = await Promise.all([
-        examId
-          ? prisma.questions.findMany({
-              where: { exam_id: examId },
-              orderBy: { id: "asc" },
-              select: { id: true },
-            })
-          : Promise.resolve([]),
+        variantQuestionIds
+          ? Promise.resolve(variantQuestionIds.map((id) => ({ id })))
+          : examId
+            ? prisma.questions.findMany({
+                where: { exam_id: examId },
+                orderBy: { id: "asc" },
+                select: { id: true },
+              })
+            : Promise.resolve([]),
         prisma.questions.findUnique({
           where: { id: qid },
           select: {
@@ -727,6 +787,7 @@ const syncParticipantAnswers = async (studentId, participantId, answers = []) =>
           exams: {
             select: {
               duration: true,
+              questions_per_variant: true,
               _count: { select: { questions: true } },
             },
           },
@@ -817,7 +878,10 @@ const syncParticipantAnswers = async (studentId, participantId, answers = []) =>
   if (validEntries.length > 0) {
     const mergedKeys = new Set((participant.participant_answer || []).map((pa) => pa.question_id));
     for (const item of validEntries) mergedKeys.add(item.questionId);
-    const totalQuestions = participant.exam_sessions?.exams?._count?.questions ?? null;
+    const totalQuestions =
+      participant.exam_sessions?.exams?.questions_per_variant ||
+      participant.exam_sessions?.exams?._count?.questions ||
+      null;
     await integrityService.logDraftSaveThrottled(pid, mergedKeys.size, totalQuestions);
   }
 
@@ -884,6 +948,7 @@ const submitParticipantExam = async (
   const participant = await prisma.exam_participants.findUnique({
     where: { id: pid },
     include: {
+      exam_variants: true,
       exam_sessions: {
         include: {
           exams: {
@@ -914,7 +979,10 @@ const submitParticipantExam = async (
     };
   }
 
-  const questions = participant.exam_sessions?.exams?.questions || [];
+  const questions = resolveParticipantQuestions(
+    participant.exam_sessions?.exams,
+    participant.exam_variants,
+  );
   const answerSelection = new Map();
   for (const pa of participant.participant_answer || []) {
     if (pa.question_id && pa.answer_id) {
@@ -956,7 +1024,14 @@ const submitParticipantExam = async (
     }
   }
 
-  const finalScore = Number(Math.min(10, totalScore).toFixed(2));
+  let finalScore = Number(Math.min(10, totalScore).toFixed(2));
+  if (
+    questions.length > 0 &&
+    correctCount === questions.length &&
+    Math.abs(10 - finalScore) <= 0.1
+  ) {
+    finalScore = 10;
+  }
 
   const submittedAt = new Date();
   await prisma.$transaction(async (tx) => {
@@ -1108,6 +1183,7 @@ const getStudentResults = async (studentId) => {
 };
 
 const getStudentResultDetail = async (studentId, idParam) => {
+  await ensureExamVariantsSchema();
   const sid = Number(studentId);
   const numericId = Number(idParam);
   if (!Number.isInteger(numericId) || numericId <= 0) {
@@ -1118,6 +1194,7 @@ const getStudentResultDetail = async (studentId, idParam) => {
     where: { id: numericId, student_id: sid, status: PARTICIPANT_STATUS.SUBMITTED },
     include: {
       users: { select: { first_name: true, last_name: true, email: true } },
+      exam_variants: true,
       participant_answer: true,
       exam_sessions: {
         include: {
@@ -1144,6 +1221,7 @@ const getStudentResultDetail = async (studentId, idParam) => {
       orderBy: { attempt_number: "desc" },
       include: {
         users: { select: { first_name: true, last_name: true, email: true } },
+        exam_variants: true,
         participant_answer: true,
         exam_sessions: {
           include: {
@@ -1175,7 +1253,8 @@ const getStudentResultDetail = async (studentId, idParam) => {
     (participant.participant_answer || []).map((pa) => [pa.question_id, pa]),
   );
 
-  const questions = (exam.questions || []).map((q, idx) => {
+  const resolvedQuestions = resolveParticipantQuestions(exam, participant.exam_variants);
+  const questions = resolvedQuestions.map((q, idx) => {
     const pa = answerMap.get(q.id);
     const options = (q.answers || []).map((a, aIdx) => ({
       id: String.fromCharCode(65 + aIdx),
@@ -1221,7 +1300,10 @@ const getStudentResultDetail = async (studentId, idParam) => {
       id: participant.id,
       sessionId: sess.id,
       code: `CA-${String(sess.id).padStart(4, "0")}`,
-      examCode: `EX-${String(exam.id).padStart(4, "0")}`,
+      examCode: participant.exam_variants?.variant_code
+        ? `EX-${String(exam.id).padStart(4, "0")} • Mã ${participant.exam_variants.variant_code}`
+        : `EX-${String(exam.id).padStart(4, "0")}`,
+      variantCode: participant.exam_variants?.variant_code || null,
       title: sess.name,
       subject: exam.categories?.name || "Chưa phân môn",
       className:

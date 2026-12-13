@@ -1,5 +1,12 @@
 const prisma = require("../config/db");
 const ApiError = require("../helpers/apiError");
+const { ensureExamVariantsSchema } = require("../helpers/examVariantSchema");
+const {
+  MAX_VARIANT_COUNT,
+  shuffleArray,
+  calculateMatrixVariantCapacity,
+  generateExamVariantPlans,
+} = require("../helpers/examVariantGenerator");
 
 const LEVEL_TO_DB = {
   "Dễ": "easy",
@@ -24,11 +31,14 @@ const formatExam = (exam) => ({
   isPublic: Boolean(exam.is_public),
   duration: exam.duration,
   time: `${exam.duration} phút`,
-  questionCount: exam._count?.questions ?? 0,
+  questionCount: exam.questions_per_variant || exam._count?.questions || 0,
+  poolQuestionCount: exam._count?.questions ?? 0,
+  variantCount: exam.variant_count || 1,
   createdAt: exam.create_at ? exam.create_at.toISOString().slice(0, 10) : "",
 });
 
 const getExamsByTeacher = async (teacherId) => {
+  await ensureExamVariantsSchema();
   const numericTeacherId = Number(teacherId);
   if (!numericTeacherId) {
     throw new ApiError(400, "Không xác định được giáo viên");
@@ -138,6 +148,7 @@ const distributePointsEvenly = (count, totalScore = 10) => {
 };
 
 const createManualOrFileExam = async (payload, teacherId) => {
+  await ensureExamVariantsSchema();
   const numericTeacherId = Number(teacherId);
   const name = typeof payload?.name === "string" ? payload.name.trim() : "";
   const duration = Number(payload?.duration);
@@ -198,6 +209,8 @@ const createManualOrFileExam = async (payload, teacherId) => {
         category_id: subject.id,
         duration,
         is_public: isPublic,
+        variant_count: 1,
+        questions_per_variant: validatedQuestions.length,
       },
     });
 
@@ -229,21 +242,19 @@ const createManualOrFileExam = async (payload, teacherId) => {
   return formatExam(createdExam);
 };
 
-const shuffleArray = (arr) => {
-  const copy = [...arr];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-};
-
 const createExamFromBank = async (payload, teacherId) => {
+  await ensureExamVariantsSchema();
   const numericTeacherId = Number(teacherId);
   const name = typeof payload?.name === "string" ? payload.name.trim() : "";
   const duration = Number(payload?.duration);
   const isPublic = Boolean(payload?.isPublic);
   const matrix = Array.isArray(payload?.matrix) ? payload.matrix : [];
+  const rawVariantCount =
+    payload?.variantCount === undefined ||
+    payload?.variantCount === null ||
+    payload?.variantCount === ""
+      ? 1
+      : Number(payload.variantCount);
 
   if (!name) {
     throw new ApiError(400, "Vui lòng nhập tên đề thi");
@@ -251,6 +262,18 @@ const createExamFromBank = async (payload, teacherId) => {
   if (!Number.isInteger(duration) || duration <= 0) {
     throw new ApiError(400, "Thời gian làm bài phải lớn hơn 0 phút");
   }
+  if (
+    !Number.isInteger(rawVariantCount) ||
+    rawVariantCount < 1 ||
+    rawVariantCount > MAX_VARIANT_COUNT
+  ) {
+    throw new ApiError(
+      400,
+      `Số lượng mã đề phải là số nguyên từ 1 đến ${MAX_VARIANT_COUNT}`,
+    );
+  }
+  const variantCount = rawVariantCount;
+
   if (matrix.length === 0) {
     throw new ApiError(400, "Vui lòng chọn ít nhất 1 chương trong ma trận");
   }
@@ -269,7 +292,6 @@ const createExamFromBank = async (payload, teacherId) => {
     },
   });
 
-  const pickedQuestions = [];
   const levelKeys = [
     { reqKey: "easy", dbLevel: "easy", label: "Nhận biết (Dễ)" },
     { reqKey: "medium", dbLevel: "medium", label: "Thông hiểu (Trung bình)" },
@@ -277,6 +299,7 @@ const createExamFromBank = async (payload, teacherId) => {
     { reqKey: "veryHard", dbLevel: "very_hard", label: "Vận dụng cao (Rất khó)" },
   ];
 
+  const slots = [];
   for (const row of matrix) {
     const chapterId = Number(row.chapterId);
     for (const lvl of levelKeys) {
@@ -294,60 +317,166 @@ const createExamFromBank = async (payload, teacherId) => {
         );
       }
 
-      const selected = shuffleArray(pool).slice(0, requested);
-      pickedQuestions.push(...selected);
+      slots.push({ pool, requested });
     }
   }
 
-  if (pickedQuestions.length === 0) {
+  if (slots.length === 0) {
     throw new ApiError(400, "Vui lòng nhập số lượng câu hỏi lớn hơn 0");
   }
 
   const totalScore = Number(payload?.totalScore) > 0 ? Number(payload.totalScore) : 10;
-  const distributedPoints = distributePointsEvenly(pickedQuestions.length, totalScore);
 
-  const createdExam = await prisma.$transaction(async (tx) => {
-    const exam = await tx.exams.create({
-      data: {
-        name,
-        teacher_id: numericTeacherId,
-        category_id: subject.id,
-        duration,
-        is_public: isPublic,
+  // Trường hợp 1 mã đề: tạo 1 đề thi chung duy nhất
+  if (variantCount === 1) {
+    const pickedQuestions = slots.flatMap((slot) =>
+      shuffleArray(slot.pool).slice(0, slot.requested),
+    );
+    const distributedPoints = distributePointsEvenly(pickedQuestions.length, totalScore);
+
+    const createdExam = await prisma.$transaction(
+      async (tx) => {
+        const exam = await tx.exams.create({
+          data: {
+            name,
+            teacher_id: numericTeacherId,
+            category_id: subject.id,
+            duration,
+            is_public: isPublic,
+            variant_count: 1,
+            questions_per_variant: pickedQuestions.length,
+          },
+        });
+
+        for (let idx = 0; idx < pickedQuestions.length; idx++) {
+          const q = pickedQuestions[idx];
+          await tx.questions.create({
+            data: {
+              teacher_id: numericTeacherId,
+              category_id: subject.id,
+              chapter_id: q.chapter_id,
+              exam_id: exam.id,
+              level: q.level,
+              content: q.content,
+              points: distributedPoints[idx],
+              answers: {
+                create: q.answers.map((a) => ({
+                  content: a.content,
+                  is_correct: Boolean(a.is_correct),
+                })),
+              },
+            },
+          });
+        }
+
+        return tx.exams.findUnique({
+          where: { id: exam.id },
+          include: {
+            categories: { select: { id: true, name: true } },
+            _count: { select: { questions: true } },
+          },
+        });
       },
-    });
+      { maxWait: 10000, timeout: 30000 },
+    );
 
-    for (let idx = 0; idx < pickedQuestions.length; idx++) {
-      const q = pickedQuestions[idx];
-      await tx.questions.create({
+    return formatExam(createdExam);
+  }
+
+  // Trường hợp nhiều mã đề (2..200): kiểm tra năng lực tổ hợp & sinh N mã đề không trùng hoàn toàn
+  const capacity = calculateMatrixVariantCapacity(slots);
+  if (variantCount > capacity.maxDistinctOrders) {
+    throw new ApiError(
+      400,
+      `Ngân hàng câu hỏi hiện tại chỉ tạo được tối đa ${capacity.maxDistinctOrders} mã đề không trùng hoàn toàn (bạn đang yêu cầu ${variantCount} mã đề). Vui lòng bổ sung thêm câu hỏi vào ngân hàng hoặc giảm số mã đề.`,
+    );
+  }
+
+  let variantResult;
+  try {
+    variantResult = generateExamVariantPlans(slots, variantCount);
+  } catch {
+    throw new ApiError(
+      400,
+      `Không đủ tổ hợp câu hỏi khác nhau trong ngân hàng để tạo ${variantCount} mã đề. Vui lòng giảm số mã đề hoặc bổ sung thêm câu hỏi.`,
+    );
+  }
+
+  const { variants: variantPlans, distinctSetCount } = variantResult;
+  const questionsPerVariant = capacity.questionsPerVariant;
+  const perQuestionPoint = Number((totalScore / questionsPerVariant).toFixed(2));
+
+  // Gom tập câu hỏi duy nhất được dùng trong tất cả các mã đề để tránh nhân bản dư thừa trong DB
+  const uniqueBankQuestions = new Map();
+  for (const plan of variantPlans) {
+    for (const q of plan.questions) {
+      if (!uniqueBankQuestions.has(q.id)) {
+        uniqueBankQuestions.set(q.id, q);
+      }
+    }
+  }
+
+  const createdExam = await prisma.$transaction(
+    async (tx) => {
+      const exam = await tx.exams.create({
         data: {
+          name,
           teacher_id: numericTeacherId,
           category_id: subject.id,
-          chapter_id: q.chapter_id,
-          exam_id: exam.id,
-          level: q.level,
-          content: q.content,
-          points: distributedPoints[idx],
-          answers: {
-            create: q.answers.map((a) => ({
-              content: a.content,
-              is_correct: Boolean(a.is_correct),
-            })),
-          },
+          duration,
+          is_public: isPublic,
+          variant_count: variantCount,
+          questions_per_variant: questionsPerVariant,
         },
       });
-    }
 
-    return tx.exams.findUnique({
-      where: { id: exam.id },
-      include: {
-        categories: { select: { id: true, name: true } },
-        _count: { select: { questions: true } },
-      },
-    });
-  });
+      const bankIdToExamQuestionId = new Map();
+      for (const q of uniqueBankQuestions.values()) {
+        const cloned = await tx.questions.create({
+          data: {
+            teacher_id: numericTeacherId,
+            category_id: subject.id,
+            chapter_id: q.chapter_id,
+            exam_id: exam.id,
+            level: q.level,
+            content: q.content,
+            points: perQuestionPoint,
+            answers: {
+              create: q.answers.map((a) => ({
+                content: a.content,
+                is_correct: Boolean(a.is_correct),
+              })),
+            },
+          },
+          select: { id: true },
+        });
+        bankIdToExamQuestionId.set(q.id, cloned.id);
+      }
 
-  return formatExam(createdExam);
+      await tx.exam_variants.createMany({
+        data: variantPlans.map((plan) => ({
+          exam_id: exam.id,
+          variant_code: plan.variantCode,
+          question_ids: plan.questions.map((q) => bankIdToExamQuestionId.get(q.id)),
+        })),
+      });
+
+      return tx.exams.findUnique({
+        where: { id: exam.id },
+        include: {
+          categories: { select: { id: true, name: true } },
+          _count: { select: { questions: true } },
+        },
+      });
+    },
+    { maxWait: 10000, timeout: 45000 },
+  );
+
+  return {
+    ...formatExam(createdExam),
+    variantCodes: variantPlans.map((v) => v.variantCode),
+    distinctSetCount,
+  };
 };
 
 const findOwnedExam = async (examId, teacherId) => {
@@ -390,53 +519,80 @@ const bulkDeleteExams = async (examIds, teacherId) => {
 };
 
 const duplicateExam = async (examId, teacherId) => {
+  await ensureExamVariantsSchema();
   const numericTeacherId = Number(teacherId);
   const existing = await findOwnedExam(examId, numericTeacherId);
-  const sourceQuestions = await prisma.questions.findMany({
-    where: { exam_id: existing.id },
-    include: { answers: { orderBy: { id: "asc" } } },
-    orderBy: { id: "asc" },
-  });
+  const [sourceQuestions, sourceVariants] = await Promise.all([
+    prisma.questions.findMany({
+      where: { exam_id: existing.id },
+      include: { answers: { orderBy: { id: "asc" } } },
+      orderBy: { id: "asc" },
+    }),
+    prisma.exam_variants.findMany({
+      where: { exam_id: existing.id },
+      orderBy: { id: "asc" },
+    }),
+  ]);
 
-  const copied = await prisma.$transaction(async (tx) => {
-    const exam = await tx.exams.create({
-      data: {
-        name: `${existing.name} (Bản sao)`,
-        teacher_id: numericTeacherId,
-        category_id: existing.category_id,
-        duration: existing.duration,
-        is_public: false,
-      },
-    });
-
-    for (const q of sourceQuestions) {
-      await tx.questions.create({
+  const copied = await prisma.$transaction(
+    async (tx) => {
+      const exam = await tx.exams.create({
         data: {
+          name: `${existing.name} (Bản sao)`,
           teacher_id: numericTeacherId,
-          category_id: q.category_id,
-          chapter_id: q.chapter_id,
-          exam_id: exam.id,
-          level: q.level,
-          content: q.content,
-          points: q.points,
-          answers: {
-            create: q.answers.map((a) => ({
-              content: a.content,
-              is_correct: Boolean(a.is_correct),
-            })),
-          },
+          category_id: existing.category_id,
+          duration: existing.duration,
+          is_public: false,
+          variant_count: existing.variant_count || 1,
+          questions_per_variant: existing.questions_per_variant || sourceQuestions.length,
         },
       });
-    }
 
-    return tx.exams.findUnique({
-      where: { id: exam.id },
-      include: {
-        categories: { select: { id: true, name: true } },
-        _count: { select: { questions: true } },
-      },
-    });
-  });
+      const oldToNewQuestionId = new Map();
+      for (const q of sourceQuestions) {
+        const createdQ = await tx.questions.create({
+          data: {
+            teacher_id: numericTeacherId,
+            category_id: q.category_id,
+            chapter_id: q.chapter_id,
+            exam_id: exam.id,
+            level: q.level,
+            content: q.content,
+            points: q.points,
+            answers: {
+              create: q.answers.map((a) => ({
+                content: a.content,
+                is_correct: Boolean(a.is_correct),
+              })),
+            },
+          },
+          select: { id: true },
+        });
+        oldToNewQuestionId.set(q.id, createdQ.id);
+      }
+
+      if (sourceVariants.length > 0) {
+        await tx.exam_variants.createMany({
+          data: sourceVariants.map((v) => ({
+            exam_id: exam.id,
+            variant_code: v.variant_code,
+            question_ids: (Array.isArray(v.question_ids) ? v.question_ids : [])
+              .map((oldId) => oldToNewQuestionId.get(Number(oldId)))
+              .filter(Boolean),
+          })),
+        });
+      }
+
+      return tx.exams.findUnique({
+        where: { id: exam.id },
+        include: {
+          categories: { select: { id: true, name: true } },
+          _count: { select: { questions: true } },
+        },
+      });
+    },
+    { maxWait: 10000, timeout: 30000 },
+  );
 
   return formatExam(copied);
 };
@@ -474,6 +630,12 @@ const formatExamDetail = (exam) => {
     date: s.start_time ? s.start_time.toISOString().slice(0, 10) : "",
   }));
 
+  const variants = (exam.exam_variants || []).map((v) => ({
+    id: v.id,
+    code: v.variant_code,
+    questionIds: Array.isArray(v.question_ids) ? v.question_ids.map(Number) : [],
+  }));
+
   return {
     id: exam.id,
     code: `EX-${String(exam.id).padStart(4, "0")}`,
@@ -484,6 +646,9 @@ const formatExamDetail = (exam) => {
     isPublic: Boolean(exam.is_public),
     duration: exam.duration,
     time: `${exam.duration} phút`,
+    variantCount: exam.variant_count || Math.max(1, variants.length),
+    questionsPerVariant: exam.questions_per_variant || questions.length,
+    variants,
     createdAt: exam.create_at ? exam.create_at.toISOString().slice(0, 10) : "",
     usedSessions,
     questions,
@@ -491,12 +656,16 @@ const formatExamDetail = (exam) => {
 };
 
 const getExamDetail = async (examId, teacherId) => {
+  await ensureExamVariantsSchema();
   const owned = await findOwnedExam(examId, teacherId);
 
   const exam = await prisma.exams.findUnique({
     where: { id: owned.id },
     include: {
       categories: { select: { id: true, name: true } },
+      exam_variants: {
+        orderBy: { id: "asc" },
+      },
       questions: {
         orderBy: { id: "asc" },
         include: {
@@ -519,6 +688,7 @@ const getExamDetail = async (examId, teacherId) => {
 };
 
 const updateExam = async (examId, payload, teacherId) => {
+  await ensureExamVariantsSchema();
   const numericTeacherId = Number(teacherId);
   const existing = await findOwnedExam(examId, numericTeacherId);
 
@@ -628,6 +798,21 @@ const updateExam = async (examId, payload, teacherId) => {
         await tx.questions.deleteMany({
           where: { id: { in: removedQuestionIds }, exam_id: existing.id },
         });
+        const existingVariants = await tx.exam_variants.findMany({
+          where: { exam_id: existing.id },
+        });
+        if (existingVariants.length > 0) {
+          const removedSet = new Set(removedQuestionIds);
+          for (const v of existingVariants) {
+            const nextIds = (Array.isArray(v.question_ids) ? v.question_ids : [])
+              .map(Number)
+              .filter((id) => !removedSet.has(id));
+            await tx.exam_variants.update({
+              where: { id: v.id },
+              data: { question_ids: nextIds },
+            });
+          }
+        }
       }
 
       for (const q of validatedQuestions) {

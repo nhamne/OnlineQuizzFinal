@@ -166,9 +166,17 @@
             </td>
             <td>
               <div class="flex flex-col gap-0.5">
-                <span class="text-black/80 text-sm sm:text-base font-semibold whitespace-nowrap">{{ item.nameExam }}</span>
+                <div class="flex items-center gap-2">
+                  <span class="text-black/80 text-sm sm:text-base font-semibold whitespace-nowrap">{{ item.nameExam }}</span>
+                  <span
+                    v-if="(item.variantCount || 1) > 1"
+                    class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 whitespace-nowrap"
+                  >
+                    {{ item.variantCount }} mã đề
+                  </span>
+                </div>
                 <span class="text-gray-400 text-[11px] sm:text-xs uppercase whitespace-nowrap">
-                  Thời gian thi: {{ item.time }} • {{ item.questionCount }} câu
+                  Thời gian thi: {{ item.time }} • {{ item.questionCount }} câu{{ (item.variantCount || 1) > 1 ? '/mã' : '' }}
                 </span>
               </div>
             </td>

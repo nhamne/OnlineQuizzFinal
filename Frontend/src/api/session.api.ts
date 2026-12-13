@@ -10,6 +10,7 @@ export interface SessionItemDto {
   examName: string
   duration: number
   questionCount: number
+  variantCount?: number
   subjectId: number | null
   subjectName: string
   classIds: number[]
@@ -38,6 +39,7 @@ export interface SessionFormOptionsDto {
     duration: number
     isPublic: boolean
     questionCount: number
+    variantCount?: number
   }[]
   classes: { id: number; name: string; studentCount: number }[]
 }
@@ -45,6 +47,7 @@ export interface SessionFormOptionsDto {
 export interface SessionStudentDto {
   id: number
   participantId: number | null
+  variantCode?: string | null
   name: string
   email: string
   className: string

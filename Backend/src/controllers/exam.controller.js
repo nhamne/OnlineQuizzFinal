@@ -63,11 +63,13 @@ const createExamFromBank = async (req, res) => {
       req.body,
       req.user.userID,
     );
+    const variantSuffix =
+      exam.variantCount > 1 ? ` gồm ${exam.variantCount} mã đề` : "";
     res.status(201).json({
       success: true,
       message: exam.isPublic
-        ? "Tạo và xuất bản đề thi từ ngân hàng thành công!"
-        : "Đã lưu bản nháp đề thi từ ngân hàng!",
+        ? `Tạo và xuất bản bộ đề${variantSuffix} từ ngân hàng thành công!`
+        : `Đã lưu bản nháp đề thi${variantSuffix} từ ngân hàng!`,
       data: exam,
     });
   } catch (error) {

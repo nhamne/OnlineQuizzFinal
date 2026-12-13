@@ -13,6 +13,10 @@ export interface ExamItemDto {
   duration: number
   time: string
   questionCount: number
+  poolQuestionCount?: number
+  variantCount?: number
+  variantCodes?: string[]
+  distinctSetCount?: number
   createdAt: string
 }
 
@@ -65,6 +69,7 @@ export interface CreateFromBankPayload {
   subjectId: number
   duration: number
   totalScore?: number
+  variantCount?: number
   isPublic: boolean
   matrix: {
     chapterId: number
@@ -74,6 +79,12 @@ export interface CreateFromBankPayload {
     hard: number
     veryHard: number
   }[]
+}
+
+export interface ExamVariantDto {
+  id: number
+  code: string
+  questionIds: number[]
 }
 
 export interface ExamUsedSessionDto {
@@ -112,6 +123,9 @@ export interface ExamDetailDto {
   isPublic: boolean
   duration: number
   time: string
+  variantCount?: number
+  questionsPerVariant?: number
+  variants?: ExamVariantDto[]
   createdAt: string
   usedSessions: ExamUsedSessionDto[]
   questions: ExamDetailQuestionDto[]

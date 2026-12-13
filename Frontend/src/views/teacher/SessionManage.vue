@@ -923,7 +923,10 @@ const listExam = computed(() => {
       : publishedExams.filter((e) => String(e.subjectId) === selectedSubject.value)
   return exams.map((e) => ({
     key: String(e.id),
-    name: `${e.name} (${e.questionCount} câu - ${e.duration} phút)`,
+    name:
+      (e.variantCount || 1) > 1
+        ? `${e.name} (${e.variantCount} mã đề • ${e.questionCount} câu - ${e.duration} phút)`
+        : `${e.name} (${e.questionCount} câu - ${e.duration} phút)`,
   }))
 })
 

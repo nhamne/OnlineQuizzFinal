@@ -127,32 +127,61 @@
 
       <!-- CỘT PHẢI (5, 6, 7, 8, 9, 10): Tên đề thi, Thời gian, Ma trận đề thi -->
       <div class="bg-white rounded-2xl border border-gray-200/80 p-4 sm:p-6 shadow-xs flex flex-col gap-5 min-w-0">
-        <!-- 5 & 6: Hàng thông tin Tên đề thi và Thời gian -->
-        <div class="grid grid-cols-1 sm:grid-cols-[1fr_180px] gap-3.5 sm:gap-4 items-end">
-          <!-- 5. Tên đề thi -->
-          <div>
-            <label class="text-xs font-bold text-gray-700 block mb-1.5">
-              Tên đề thi <span class="text-red-500">*</span>
-            </label>
-            <Input
-              v-model="nameExam"
-              placeholder="Nhập tên đề thi (Ví dụ: Đề thi thử số 1)"
-              icon="clipboard"
-              class="w-full"
-            />
+        <!-- 5 & 6: Hàng thông tin Tên đề thi, Thời gian và Số mã đề -->
+        <div class="flex flex-col gap-3">
+          <div class="grid grid-cols-1 sm:grid-cols-[1fr_150px_150px] gap-3.5 sm:gap-4 items-end">
+            <!-- 5. Tên đề thi -->
+            <div>
+              <label class="text-xs font-bold text-gray-700 block mb-1.5">
+                Tên đề thi <span class="text-red-500">*</span>
+              </label>
+              <Input
+                v-model="nameExam"
+                placeholder="Nhập tên đề thi (Ví dụ: Đề thi thử số 1)"
+                icon="clipboard"
+                class="w-full"
+              />
+            </div>
+
+            <!-- 6. Thời gian (Phút) -->
+            <div>
+              <label class="text-xs font-bold text-gray-700 block mb-1.5">
+                Thời gian (Phút) <span class="text-red-500">*</span>
+              </label>
+              <Input
+                v-model="duration"
+                type="number"
+                placeholder="45"
+                icon="clock"
+                class="w-full"
+              />
+            </div>
+
+            <!-- 6b. Số mã đề -->
+            <div>
+              <label class="text-xs font-bold text-gray-700 block mb-1.5">
+                Số mã đề <span class="text-red-500">*</span>
+              </label>
+              <Input
+                v-model="variantCount"
+                type="number"
+                placeholder="1"
+                icon="copy"
+                class="w-full"
+              />
+            </div>
           </div>
 
-          <!-- 6. Thời gian (Phút) -->
-          <div>
-            <label class="text-xs font-bold text-gray-700 block mb-1.5">
-              Thời gian (Phút) <span class="text-red-500">*</span>
-            </label>
-            <Input
-              v-model="duration"
-              placeholder="45"
-              icon="clock"
-              class="w-full"
-            />
+          <!-- Ghi chú trực quan chế độ sinh mã đề -->
+          <div
+            class="px-3.5 py-2.5 rounded-xl border text-xs flex items-start gap-2 transition-colors"
+            :class="variantHintToneClass"
+          >
+            <Icon :name="variantHintIcon" size="16" class="shrink-0 mt-0.5" />
+            <div class="leading-relaxed">
+              <span class="font-semibold">{{ variantHintTitle }}</span>
+              <span v-if="variantHintDetail" class="ml-1">{{ variantHintDetail }}</span>
+            </div>
           </div>
         </div>
 
@@ -394,7 +423,7 @@
       <template #custom-body>
         <div class="p-5 flex flex-col gap-4 text-xs sm:text-sm">
           <!-- Thông tin tóm tắt đề thi -->
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-gray-50 p-3.5 rounded-xl border border-gray-200">
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 bg-gray-50 p-3.5 rounded-xl border border-gray-200">
             <div>
               <span class="text-gray-400 text-xs block">Tên đề thi:</span>
               <span class="font-bold text-gray-800 truncate block">{{ nameExam || 'Chưa đặt tên' }}</span>
@@ -408,8 +437,14 @@
               <span class="font-bold text-gray-800">{{ duration || 45 }} phút</span>
             </div>
             <div>
-              <span class="text-gray-400 text-xs block">Tổng số câu:</span>
+              <span class="text-gray-400 text-xs block">Số câu/mã đề:</span>
               <span class="font-bold text-primary">{{ grandTotal }} câu</span>
+            </div>
+            <div>
+              <span class="text-gray-400 text-xs block">Số mã đề:</span>
+              <span class="font-bold text-indigo-600">
+                {{ normalizedVariantCount <= 1 ? '1 đề chung' : `${normalizedVariantCount} mã (101–${100 + normalizedVariantCount})` }}
+              </span>
             </div>
           </div>
 
@@ -471,8 +506,10 @@ import {
 const router = useRouter()
 
 // Top form fields
+const MAX_VARIANT_COUNT = 200
 const nameExam = ref<string>('')
 const duration = ref<number | string>(45)
+const variantCount = ref<number | string>(1)
 const totalScore = ref<number>(10)
 const selectedSubjectKey = ref<string>('')
 const isLoadingMatrix = ref<boolean>(false)
@@ -635,6 +672,135 @@ const grandTotal = computed(() => {
   return t.easy + t.medium + t.hard + t.veryHard
 })
 
+const normalizedVariantCount = computed(() => {
+  const n = Number(variantCount.value)
+  return Number.isInteger(n) ? n : 0
+})
+
+const binomialCapped = (n: number, k: number, cap = 1_000_000) => {
+  if (k < 0 || k > n) return 0
+  if (k === 0 || k === n) return 1
+  const r = Math.min(k, n - k)
+  let res = 1
+  for (let i = 1; i <= r; i++) {
+    res = Math.floor((res * (n - r + i)) / i)
+    if (res >= cap) return cap
+  }
+  return res
+}
+
+const factorialCapped = (n: number, cap = 1_000_000) => {
+  if (n <= 1) return 1
+  let res = 1
+  for (let i = 2; i <= n; i++) {
+    res *= i
+    if (res >= cap) return cap
+  }
+  return res
+}
+
+const variantCapacity = computed(() => {
+  let maxDistinctSets = 1
+  let hasSlot = false
+  for (const row of matrixRows.value) {
+    const pairs: [number, number][] = [
+      [row.bank.easy, Number(row.questions.easy) || 0],
+      [row.bank.medium, Number(row.questions.medium) || 0],
+      [row.bank.hard, Number(row.questions.hard) || 0],
+      [row.bank.veryHard, Number(row.questions.veryHard) || 0],
+    ]
+    for (const [pool, req] of pairs) {
+      if (req <= 0) continue
+      hasSlot = true
+      if (pool < req) return { maxDistinctSets: 0, maxDistinctOrders: 0 }
+      maxDistinctSets = Math.min(1_000_000, maxDistinctSets * binomialCapped(pool, req))
+    }
+  }
+  if (!hasSlot || grandTotal.value <= 0) {
+    return { maxDistinctSets: 0, maxDistinctOrders: 0 }
+  }
+  const maxDistinctOrders = Math.min(
+    1_000_000,
+    maxDistinctSets * factorialCapped(grandTotal.value),
+  )
+  return { maxDistinctSets, maxDistinctOrders }
+})
+
+const variantHintState = computed(() => {
+  const n = normalizedVariantCount.value
+  if (n < 1 || n > MAX_VARIANT_COUNT) {
+    return {
+      tone: 'error' as const,
+      title: `Số mã đề phải là số nguyên từ 1 đến ${MAX_VARIANT_COUNT}.`,
+      detail: '',
+    }
+  }
+  if (n === 1) {
+    return {
+      tone: 'neutral' as const,
+      title: 'Chế độ 1 đề chung duy nhất:',
+      detail: 'Tất cả học sinh trong ca thi sẽ làm chung 1 đề được bốc ngẫu nhiên từ ma trận.',
+    }
+  }
+  if (grandTotal.value <= 0) {
+    return {
+      tone: 'info' as const,
+      title: `Dự kiến tạo ${n} mã đề (Mã 101 – Mã ${100 + n}):`,
+      detail: 'Mỗi học sinh vào thi sẽ tự động nhận 1 mã đề riêng không trùng nhau.',
+    }
+  }
+  const { maxDistinctSets, maxDistinctOrders } = variantCapacity.value
+  if (n > maxDistinctOrders) {
+    return {
+      tone: 'error' as const,
+      title: `Ngân hàng hiện tại chỉ tạo được tối đa ${maxDistinctOrders} mã đề không trùng hoàn toàn.`,
+      detail: 'Hãy bổ sung thêm câu hỏi vào ngân hàng hoặc giảm số mã đề.',
+    }
+  }
+  if (n <= maxDistinctSets) {
+    return {
+      tone: 'success' as const,
+      title: `Tạo ${n} mã đề riêng biệt (Mã 101 – Mã ${100 + n}):`,
+      detail: `Mỗi mã đề có bộ câu hỏi khác nhau từ ngân hàng; khi thi ${n} học sinh sẽ nhận ${n} mã đề riêng.`,
+    }
+  }
+  return {
+    tone: 'warning' as const,
+    title: `Tạo ${n} mã đề không trùng hoàn toàn (Mã 101 – Mã ${100 + n}):`,
+    detail: `Kho hiện có tối đa ${maxDistinctSets} bộ câu hỏi khác nhau; các mã đề còn lại sẽ khác nhau về thứ tự câu hỏi.`,
+  }
+})
+
+const variantHintToneClass = computed(() => {
+  switch (variantHintState.value.tone) {
+    case 'success':
+      return 'bg-emerald-50/80 border-emerald-200 text-emerald-800'
+    case 'warning':
+      return 'bg-amber-50/80 border-amber-200 text-amber-800'
+    case 'error':
+      return 'bg-red-50/80 border-red-200 text-red-700'
+    case 'info':
+      return 'bg-blue-50/70 border-blue-200 text-blue-800'
+    default:
+      return 'bg-slate-50 border-slate-200 text-slate-600'
+  }
+})
+
+const variantHintIcon = computed(() => {
+  switch (variantHintState.value.tone) {
+    case 'success':
+      return 'check-circle'
+    case 'warning':
+    case 'error':
+      return 'alert'
+    default:
+      return 'info-circle'
+  }
+})
+
+const variantHintTitle = computed(() => variantHintState.value.title)
+const variantHintDetail = computed(() => variantHintState.value.detail)
+
 interface PreviewQuestion {
   type: string
   chapter: string
@@ -711,6 +877,27 @@ const submitExamFromBank = async (isPublic: boolean) => {
     showToast('warning', 'Chưa nhập số câu', 'Vui lòng nhập số câu hỏi cho ít nhất một chương!')
     return
   }
+  const parsedVariantCount = Number(variantCount.value)
+  if (
+    !Number.isInteger(parsedVariantCount) ||
+    parsedVariantCount < 1 ||
+    parsedVariantCount > MAX_VARIANT_COUNT
+  ) {
+    showToast(
+      'warning',
+      'Số mã đề không hợp lệ',
+      `Vui lòng nhập số mã đề là số nguyên từ 1 đến ${MAX_VARIANT_COUNT}!`,
+    )
+    return
+  }
+  if (parsedVariantCount > 1 && parsedVariantCount > variantCapacity.value.maxDistinctOrders) {
+    showToast(
+      'warning',
+      'Không đủ câu hỏi tạo mã đề',
+      `Ngân hàng hiện tại chỉ tạo được tối đa ${variantCapacity.value.maxDistinctOrders} mã đề không trùng hoàn toàn!`,
+    )
+    return
+  }
   if (isSubmitting.value) return
 
   isSubmitting.value = true
@@ -720,6 +907,7 @@ const submitExamFromBank = async (isPublic: boolean) => {
       subjectId: Number(selectedSubjectKey.value),
       duration: Number(duration.value),
       totalScore: Number(totalScore.value) || 10,
+      variantCount: parsedVariantCount,
       isPublic,
       matrix: matrixRows.value.map((r) => ({
         chapterId: r.chapterId,
@@ -732,12 +920,16 @@ const submitExamFromBank = async (isPublic: boolean) => {
     })
 
     isOpenPreview.value = false
+    const variantDesc =
+      parsedVariantCount > 1
+        ? ` gồm ${parsedVariantCount} mã đề (${grandTotal.value} câu/mã)`
+        : ` gồm ${grandTotal.value} câu hỏi`
     showToast(
       'success',
       'Thành công',
       isPublic
-        ? `Đã tạo đề thi '${nameExam.value}' gồm ${grandTotal.value} câu hỏi từ ngân hàng!`
-        : `Đã lưu bản nháp đề thi '${nameExam.value}' (${grandTotal.value} câu)!`,
+        ? `Đã tạo đề thi '${nameExam.value}'${variantDesc} từ ngân hàng!`
+        : `Đã lưu bản nháp đề thi '${nameExam.value}'${variantDesc}!`,
     )
     setTimeout(() => {
       router.push('/teacher/exam-manage')

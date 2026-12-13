@@ -82,6 +82,7 @@ export interface StudentTakeExamDataDto {
   participantId: number
   sessionId: number
   examTitle: string
+  variantCode?: string | null
   className: string
   studentName: string
   duration: number
@@ -147,6 +148,7 @@ export interface StudentResultDetailDto {
     sessionId?: number
     code: string
     examCode: string
+    variantCode?: string | null
     title: string
     subject: string
     className: string

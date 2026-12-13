@@ -1,6 +1,7 @@
 const prisma = require("../config/db");
 const ApiError = require("../helpers/apiError");
 const integrityService = require("./integrityTimeline.service");
+const { ensureExamVariantsSchema } = require("../helpers/examVariantSchema");
 
 const PARTICIPANT_STATUS_LABEL = {
   not_started: "Chưa làm",
@@ -55,7 +56,11 @@ const formatSessionItem = (session) => {
     examId: session.exam_id,
     examName: session.exams?.name || "",
     duration: session.exams?.duration ?? 0,
-    questionCount: session.exams?._count?.questions ?? 0,
+    questionCount:
+      session.exams?.questions_per_variant ||
+      session.exams?._count?.questions ||
+      0,
+    variantCount: session.exams?.variant_count || 1,
     subjectId: session.exams?.category_id ?? null,
     subjectName: session.exams?.categories?.name || "",
     classIds,
@@ -77,6 +82,7 @@ const formatSessionItem = (session) => {
 };
 
 const getSessionsByTeacher = async (teacherId) => {
+  await ensureExamVariantsSchema();
   const numericTeacherId = Number(teacherId);
   if (!numericTeacherId) {
     throw new ApiError(400, "Không xác định được giáo viên");
@@ -91,6 +97,8 @@ const getSessionsByTeacher = async (teacherId) => {
           id: true,
           name: true,
           duration: true,
+          variant_count: true,
+          questions_per_variant: true,
           category_id: true,
           categories: { select: { id: true, name: true } },
           _count: { select: { questions: true } },
@@ -121,6 +129,7 @@ const getSessionsByTeacher = async (teacherId) => {
 };
 
 const getSessionFormOptions = async (teacherId) => {
+  await ensureExamVariantsSchema();
   const numericTeacherId = Number(teacherId);
   const [subjects, exams, classes] = await Promise.all([
     prisma.categories.findMany({
@@ -137,6 +146,8 @@ const getSessionFormOptions = async (teacherId) => {
         category_id: true,
         duration: true,
         is_public: true,
+        variant_count: true,
+        questions_per_variant: true,
         _count: { select: { questions: true } },
       },
     }),
@@ -159,7 +170,8 @@ const getSessionFormOptions = async (teacherId) => {
       subjectId: e.category_id,
       duration: e.duration,
       isPublic: Boolean(e.is_public),
-      questionCount: e._count?.questions ?? 0,
+      questionCount: e.questions_per_variant || e._count?.questions || 0,
+      variantCount: e.variant_count || 1,
     })),
     classes: classes.map((c) => ({
       id: c.id,
@@ -332,6 +344,8 @@ const SESSION_DETAIL_INCLUDE = {
       id: true,
       name: true,
       duration: true,
+      variant_count: true,
+      questions_per_variant: true,
       category_id: true,
       categories: { select: { id: true, name: true } },
       _count: { select: { questions: true } },
@@ -459,6 +473,7 @@ const deleteSession = async (sessionId, teacherId) => {
 };
 
 const getSessionDetail = async (sessionId, teacherId) => {
+  await ensureExamVariantsSchema();
   const owned = await findOwnedSession(sessionId, teacherId);
 
   const session = await prisma.exam_sessions.findUnique({
@@ -469,6 +484,8 @@ const getSessionDetail = async (sessionId, teacherId) => {
           id: true,
           name: true,
           duration: true,
+          variant_count: true,
+          questions_per_variant: true,
           category_id: true,
           categories: { select: { id: true, name: true } },
           _count: { select: { questions: true } },
@@ -497,6 +514,12 @@ const getSessionDetail = async (sessionId, teacherId) => {
       exam_participants: {
         orderBy: { attempt_number: "desc" },
         include: {
+          exam_variants: {
+            select: {
+              id: true,
+              variant_code: true,
+            },
+          },
           users: {
             select: {
               id: true,
@@ -542,6 +565,7 @@ const getSessionDetail = async (sessionId, teacherId) => {
       studentMap.set(u.id, {
         id: u.id,
         participantId: p?.id || null,
+        variantCode: p?.exam_variants?.variant_code || null,
         name: fullName,
         email: u.email,
         className: sc.classes?.name || "",
@@ -562,6 +586,7 @@ const getSessionDetail = async (sessionId, teacherId) => {
     studentMap.set(studentId, {
       id: u.id,
       participantId: p.id,
+      variantCode: p?.exam_variants?.variant_code || null,
       name: fullName,
       email: u.email,
       className: "",

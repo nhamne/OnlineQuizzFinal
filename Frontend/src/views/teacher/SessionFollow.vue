@@ -70,9 +70,15 @@
 
           <div class="flex-1 rounded-lg">
             <div class="text-[15px] font-normal">Đề thi:</div>
-            <div class="mt-1 text-base font-semibold text-black/80 flex items-center gap-2">
+            <div class="mt-1 text-base font-semibold text-black/80 flex items-center gap-2 flex-wrap">
               <Icon name="book-open" size="18" class="text-blue"></Icon>
               <span>{{ sessionDetail.examName }}</span>
+              <span
+                v-if="(sessionDetail.variantCount || 1) > 1"
+                class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200"
+              >
+                {{ sessionDetail.variantCount }} mã đề
+              </span>
             </div>
           </div>
           <div class="flex items-center gap-4 flex-wrap">
@@ -365,6 +371,15 @@
                 </div>
               </div>
             </template>
+            <template #variantCode="{ item }">
+              <span
+                v-if="item.variantCode"
+                class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-mono font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 whitespace-nowrap"
+              >
+                Mã {{ item.variantCode }}
+              </span>
+              <span v-else class="text-xs text-gray-400">-</span>
+            </template>
             <template #score="{ item }">
               <span class="font-semibold text-gray-800 tabular-nums whitespace-nowrap">
                 {{ item.score !== null && item.score !== undefined ? item.score : '-' }}
@@ -488,23 +503,34 @@ const confirmState = ref<{
   message: '',
 })
 
-const titletable1 = ref([
-  { title: 'Thí sinh', key: 'name' },
-  { title: 'Trạng thái', key: 'status', tdClass: 'text-center', thClass: 'text-center' },
-  { title: 'Điểm', key: 'score', tdClass: 'text-center', thClass: 'text-center' },
-  {
-    title: 'Vi phạm',
-    key: 'countViolation',
-    tdClass: 'text-center',
-    thClass: 'text-center',
-  },
-  {
-    title: 'Thao tác',
-    key: 'action',
-    tdClass: 'text-right',
-    thClass: 'text-right',
-  },
-])
+const titletable1 = computed(() => {
+  const cols = [{ title: 'Thí sinh', key: 'name' }]
+  if ((sessionDetail.value?.variantCount || 1) > 1) {
+    cols.push({
+      title: 'Mã đề',
+      key: 'variantCode',
+      tdClass: 'text-center',
+      thClass: 'text-center',
+    } as any)
+  }
+  cols.push(
+    { title: 'Trạng thái', key: 'status', tdClass: 'text-center', thClass: 'text-center' } as any,
+    { title: 'Điểm', key: 'score', tdClass: 'text-center', thClass: 'text-center' } as any,
+    {
+      title: 'Vi phạm',
+      key: 'countViolation',
+      tdClass: 'text-center',
+      thClass: 'text-center',
+    } as any,
+    {
+      title: 'Thao tác',
+      key: 'action',
+      tdClass: 'text-right',
+      thClass: 'text-right',
+    } as any,
+  )
+  return cols
+})
 
 const fetchSessionDetail = async () => {
   const sessionId = Number(route.params.id)
@@ -544,7 +570,8 @@ const filteredStudents = computed(() => {
     (s) =>
       s.name.toLowerCase().includes(kw) ||
       s.email.toLowerCase().includes(kw) ||
-      s.status.toLowerCase().includes(kw),
+      s.status.toLowerCase().includes(kw) ||
+      (s.variantCode && s.variantCode.toLowerCase().includes(kw)),
   )
 })
 
