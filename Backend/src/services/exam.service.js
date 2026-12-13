@@ -3,8 +3,10 @@ const ApiError = require("../helpers/apiError");
 const { ensureExamVariantsSchema } = require("../helpers/examVariantSchema");
 const {
   MAX_VARIANT_COUNT,
+  VALID_VARIANT_MODES,
   shuffleArray,
   calculateMatrixVariantCapacity,
+  computeVariantOverlapStats,
   generateExamVariantPlans,
 } = require("../helpers/examVariantGenerator");
 
@@ -383,9 +385,37 @@ const createExamFromBank = async (payload, teacherId) => {
     return formatExam(createdExam);
   }
 
-  // Trường hợp nhiều mã đề (2..200): kiểm tra năng lực tổ hợp & sinh N mã đề không trùng hoàn toàn
+  const variantMode =
+    typeof payload?.variantMode === "string" && VALID_VARIANT_MODES.has(payload.variantMode)
+      ? payload.variantMode
+      : "auto";
+  const rawMaxOverlap =
+    payload?.maxOverlapPercent === undefined ||
+    payload?.maxOverlapPercent === null ||
+    payload?.maxOverlapPercent === ""
+      ? 50
+      : Number(payload.maxOverlapPercent);
+  const maxOverlapPercent = Number.isFinite(rawMaxOverlap)
+    ? Math.max(0, Math.min(95, Math.round(rawMaxOverlap)))
+    : 50;
+
+  // Trường hợp nhiều mã đề (2..200): kiểm tra năng lực tổ hợp & sinh N mã đề theo chế độ chọn
   const capacity = calculateMatrixVariantCapacity(slots);
-  if (variantCount > capacity.maxDistinctOrders) {
+  if (variantMode === "shuffle_only") {
+    if (variantCount > capacity.maxShuffleOnlyVariants) {
+      throw new ApiError(
+        400,
+        `Với ${capacity.questionsPerVariant} câu/đề ở chế độ cùng bộ câu hỏi chỉ đảo thứ tự, chỉ tạo được tối đa ${capacity.maxShuffleOnlyVariants} mã đề khác thứ tự (bạn đang yêu cầu ${variantCount} mã đề).`,
+      );
+    }
+  } else if (variantMode === "max_overlap" && maxOverlapPercent === 0) {
+    if (variantCount > capacity.maxDisjointVariants) {
+      throw new ApiError(
+        400,
+        `Để không trùng câu hỏi nào (0%), ngân hàng hiện tại chỉ tạo được tối đa ${capacity.maxDisjointVariants} mã đề (bạn đang yêu cầu ${variantCount} mã đề). Hãy chọn tỷ lệ trùng cao hơn (30%–50%), chuyển sang chế độ Tối ưu tự động, hoặc bổ sung thêm câu hỏi vào ngân hàng.`,
+      );
+    }
+  } else if (variantCount > capacity.maxDistinctOrders) {
     throw new ApiError(
       400,
       `Ngân hàng câu hỏi hiện tại chỉ tạo được tối đa ${capacity.maxDistinctOrders} mã đề không trùng hoàn toàn (bạn đang yêu cầu ${variantCount} mã đề). Vui lòng bổ sung thêm câu hỏi vào ngân hàng hoặc giảm số mã đề.`,
@@ -394,15 +424,30 @@ const createExamFromBank = async (payload, teacherId) => {
 
   let variantResult;
   try {
-    variantResult = generateExamVariantPlans(slots, variantCount);
-  } catch {
+    variantResult = generateExamVariantPlans(slots, variantCount, {
+      mode: variantMode,
+      maxOverlapPercent,
+    });
+  } catch (genErr) {
+    if (genErr?.code === "OVERLAP_LIMIT_EXCEEDED") {
+      throw new ApiError(
+        400,
+        `Với giới hạn trùng tối đa ${genErr.maxOverlapPercent ?? maxOverlapPercent}%, ngân hàng hiện tại chỉ sinh được tối đa khoảng ${genErr.maxAllowed ?? 0} mã đề (bạn đang yêu cầu ${variantCount} mã). Hãy nới mức % trùng lặp, chuyển sang chế độ "Tối ưu tự động", hoặc bổ sung thêm câu hỏi vào kho.`,
+      );
+    }
+    if (genErr?.code === "SHUFFLE_CAPACITY_EXCEEDED") {
+      throw new ApiError(
+        400,
+        `Số lượng câu hỏi trong ma trận chỉ đủ tạo tối đa ${genErr.maxAllowed ?? 1} thứ tự khác nhau.`,
+      );
+    }
     throw new ApiError(
       400,
       `Không đủ tổ hợp câu hỏi khác nhau trong ngân hàng để tạo ${variantCount} mã đề. Vui lòng giảm số mã đề hoặc bổ sung thêm câu hỏi.`,
     );
   }
 
-  const { variants: variantPlans, distinctSetCount } = variantResult;
+  const { variants: variantPlans, distinctSetCount, overlapStats } = variantResult;
   const questionsPerVariant = capacity.questionsPerVariant;
   const perQuestionPoint = Number((totalScore / questionsPerVariant).toFixed(2));
 
@@ -476,6 +521,7 @@ const createExamFromBank = async (payload, teacherId) => {
     ...formatExam(createdExam),
     variantCodes: variantPlans.map((v) => v.variantCode),
     distinctSetCount,
+    overlapStats,
   };
 };
 
@@ -635,6 +681,7 @@ const formatExamDetail = (exam) => {
     code: v.variant_code,
     questionIds: Array.isArray(v.question_ids) ? v.question_ids.map(Number) : [],
   }));
+  const overlapStats = variants.length > 1 ? computeVariantOverlapStats(variants) : null;
 
   return {
     id: exam.id,
@@ -649,6 +696,7 @@ const formatExamDetail = (exam) => {
     variantCount: exam.variant_count || Math.max(1, variants.length),
     questionsPerVariant: exam.questions_per_variant || questions.length,
     variants,
+    overlapStats,
     createdAt: exam.create_at ? exam.create_at.toISOString().slice(0, 10) : "",
     usedSessions,
     questions,

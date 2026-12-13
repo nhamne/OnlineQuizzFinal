@@ -172,6 +172,41 @@
             </div>
           </div>
 
+          <!-- Chế độ sinh mã đề & Giới hạn tỷ lệ trùng (chỉ hiện khi Số mã đề > 1) -->
+          <div
+            v-if="normalizedVariantCount > 1"
+            class="grid grid-cols-1 gap-3.5 sm:gap-4 p-3.5 rounded-xl bg-indigo-50/40 border border-indigo-100"
+            :class="variantMode === 'max_overlap' ? 'sm:grid-cols-2' : 'sm:grid-cols-1'"
+          >
+            <div>
+              <label class="text-xs font-bold text-gray-700 block mb-1.5">
+                Chế độ sinh mã đề
+              </label>
+              <DropdownFilter
+                v-model="variantMode"
+                :list="variantModeOptions"
+                icon="settings"
+                class="w-full"
+                button-class="mt-0 bg-white"
+                menu-class="!w-full !min-w-full"
+              />
+            </div>
+
+            <div v-if="variantMode === 'max_overlap'">
+              <label class="text-xs font-bold text-gray-700 block mb-1.5">
+                Tỷ lệ câu trùng tối đa giữa 2 mã đề
+              </label>
+              <DropdownFilter
+                v-model="maxOverlapPercent"
+                :list="maxOverlapOptions"
+                icon="filter"
+                class="w-full"
+                button-class="mt-0 bg-white"
+                menu-class="!w-full !min-w-full"
+              />
+            </div>
+          </div>
+
           <!-- Ghi chú trực quan chế độ sinh mã đề -->
           <div
             class="px-3.5 py-2.5 rounded-xl border text-xs flex items-start gap-2 transition-colors"
@@ -442,8 +477,11 @@
             </div>
             <div>
               <span class="text-gray-400 text-xs block">Số mã đề:</span>
-              <span class="font-bold text-indigo-600">
+              <span class="font-bold text-indigo-600 block">
                 {{ normalizedVariantCount <= 1 ? '1 đề chung' : `${normalizedVariantCount} mã (101–${100 + normalizedVariantCount})` }}
+              </span>
+              <span v-if="normalizedVariantCount > 1" class="text-[11px] text-gray-500 block mt-0.5">
+                {{ currentVariantModeShortLabel }}
               </span>
             </div>
           </div>
@@ -501,6 +539,7 @@ import {
   createExamFromBankApi,
   getExamBankMatrixApi,
   type BankSubjectMatrixDto,
+  type ExamVariantMode,
 } from '@/api/exam.api'
 
 const router = useRouter()
@@ -510,7 +549,28 @@ const MAX_VARIANT_COUNT = 200
 const nameExam = ref<string>('')
 const duration = ref<number | string>(45)
 const variantCount = ref<number | string>(1)
+const variantMode = ref<ExamVariantMode>('auto')
+const maxOverlapPercent = ref<number>(30)
 const totalScore = ref<number>(10)
+
+const variantModeOptions = [
+  { key: 'auto', name: 'Tối ưu tự động (Giảm trùng thấp nhất — Khuyên dùng)' },
+  { key: 'max_overlap', name: 'Giới hạn tỷ lệ trùng tối đa (%)' },
+  { key: 'shuffle_only', name: 'Cùng bộ câu hỏi — chỉ đảo thứ tự (Chuẩn THPT)' },
+]
+
+const maxOverlapOptions = [
+  { key: 0, name: '0% — Không trùng câu hỏi nào' },
+  { key: 30, name: 'Tối đa 30% câu trùng' },
+  { key: 50, name: 'Tối đa 50% câu trùng' },
+  { key: 70, name: 'Tối đa 70% câu trùng' },
+]
+
+const currentVariantModeShortLabel = computed(() => {
+  if (variantMode.value === 'shuffle_only') return 'Cùng câu — đảo thứ tự'
+  if (variantMode.value === 'max_overlap') return `Trùng tối đa ${maxOverlapPercent.value}%`
+  return 'Tối ưu tự động'
+})
 const selectedSubjectKey = ref<string>('')
 const isLoadingMatrix = ref<boolean>(false)
 const isSubmitting = ref<boolean>(false)
@@ -701,6 +761,7 @@ const factorialCapped = (n: number, cap = 1_000_000) => {
 
 const variantCapacity = computed(() => {
   let maxDistinctSets = 1
+  let maxDisjointVariants = Infinity
   let hasSlot = false
   for (const row of matrixRows.value) {
     const pairs: [number, number][] = [
@@ -712,18 +773,34 @@ const variantCapacity = computed(() => {
     for (const [pool, req] of pairs) {
       if (req <= 0) continue
       hasSlot = true
-      if (pool < req) return { maxDistinctSets: 0, maxDistinctOrders: 0 }
+      if (pool < req) {
+        return {
+          maxDistinctSets: 0,
+          maxDistinctOrders: 0,
+          maxDisjointVariants: 0,
+          maxShuffleOnlyVariants: 0,
+        }
+      }
       maxDistinctSets = Math.min(1_000_000, maxDistinctSets * binomialCapped(pool, req))
+      maxDisjointVariants = Math.min(maxDisjointVariants, Math.floor(pool / req))
     }
   }
   if (!hasSlot || grandTotal.value <= 0) {
-    return { maxDistinctSets: 0, maxDistinctOrders: 0 }
+    return {
+      maxDistinctSets: 0,
+      maxDistinctOrders: 0,
+      maxDisjointVariants: 0,
+      maxShuffleOnlyVariants: 0,
+    }
   }
-  const maxDistinctOrders = Math.min(
-    1_000_000,
-    maxDistinctSets * factorialCapped(grandTotal.value),
-  )
-  return { maxDistinctSets, maxDistinctOrders }
+  const maxShuffleOnlyVariants = factorialCapped(grandTotal.value)
+  const maxDistinctOrders = Math.min(1_000_000, maxDistinctSets * maxShuffleOnlyVariants)
+  return {
+    maxDistinctSets,
+    maxDistinctOrders,
+    maxDisjointVariants: Number.isFinite(maxDisjointVariants) ? maxDisjointVariants : 0,
+    maxShuffleOnlyVariants,
+  }
 })
 
 const variantHintState = computed(() => {
@@ -749,7 +826,51 @@ const variantHintState = computed(() => {
       detail: 'Mỗi học sinh vào thi sẽ tự động nhận 1 mã đề riêng không trùng nhau.',
     }
   }
-  const { maxDistinctSets, maxDistinctOrders } = variantCapacity.value
+  const { maxDistinctSets, maxDistinctOrders, maxDisjointVariants, maxShuffleOnlyVariants } =
+    variantCapacity.value
+
+  // Chế độ 3: Cùng bộ câu hỏi, chỉ đảo thứ tự
+  if (variantMode.value === 'shuffle_only') {
+    if (n > maxShuffleOnlyVariants) {
+      return {
+        tone: 'error' as const,
+        title: `Với ${grandTotal.value} câu/đề, chỉ đảo được tối đa ${maxShuffleOnlyVariants} thứ tự khác nhau.`,
+        detail: 'Hãy chọn thêm số câu hỏi mỗi đề hoặc giảm số mã đề.',
+      }
+    }
+    return {
+      tone: 'success' as const,
+      title: `Tạo ${n} mã đề chuẩn THPT (Mã 101 – Mã ${100 + n}):`,
+      detail: `Cả lớp làm chung 1 bộ ${grandTotal.value} câu hỏi (công bằng tuyệt đối về độ khó), mỗi mã có thứ tự câu khác nhau hoàn toàn.`,
+    }
+  }
+
+  // Chế độ 2: Giới hạn tỷ lệ trùng tối đa (%)
+  if (variantMode.value === 'max_overlap') {
+    const pct = Number(maxOverlapPercent.value)
+    const maxShared = Math.floor((pct / 100) * grandTotal.value)
+    if (pct === 0 || maxShared === 0) {
+      if (n > maxDisjointVariants) {
+        return {
+          tone: 'error' as const,
+          title: `Để không trùng câu hỏi nào (0%), kho hiện tại chỉ tạo được tối đa ${maxDisjointVariants} mã đề.`,
+          detail: 'Hãy nới tỷ lệ trùng lên 30%–50%, chuyển sang "Tối ưu tự động", hoặc bổ sung câu hỏi vào ngân hàng.',
+        }
+      }
+      return {
+        tone: 'success' as const,
+        title: `Tạo ${n} mã đề tách biệt hoàn toàn 0% trùng câu (Mã 101 – Mã ${100 + n}):`,
+        detail: `Mỗi mã đề sử dụng ${grandTotal.value} câu hỏi hoàn toàn riêng biệt (kho đáp ứng tối đa ${maxDisjointVariants} mã 0% trùng).`,
+      }
+    }
+    return {
+      tone: 'info' as const,
+      title: `Giới hạn tối đa ${pct}% trùng lặp (≤ ${maxShared}/${grandTotal.value} câu trùng giữa 2 mã bất kỳ):`,
+      detail: `Hệ thống sẽ kiểm tra từng cặp mã đề từ Mã 101 – Mã ${100 + n}. Nếu kho không đủ lớn cho ${n} mã ở mức ≤ ${pct}%, hãy tăng mức % hoặc dùng "Tối ưu tự động".`,
+    }
+  }
+
+  // Chế độ 1: Tối ưu tự động
   if (n > maxDistinctOrders) {
     return {
       tone: 'error' as const,
@@ -761,7 +882,7 @@ const variantHintState = computed(() => {
     return {
       tone: 'success' as const,
       title: `Tạo ${n} mã đề riêng biệt (Mã 101 – Mã ${100 + n}):`,
-      detail: `Mỗi mã đề có bộ câu hỏi khác nhau từ ngân hàng; khi thi ${n} học sinh sẽ nhận ${n} mã đề riêng.`,
+      detail: `Tự động phân bổ đều câu hỏi trong kho để độ trùng thấp nhất; khi thi ${n} học sinh sẽ nhận ${n} mã đề riêng.`,
     }
   }
   return {
@@ -890,24 +1011,57 @@ const submitExamFromBank = async (isPublic: boolean) => {
     )
     return
   }
-  if (parsedVariantCount > 1 && parsedVariantCount > variantCapacity.value.maxDistinctOrders) {
-    showToast(
-      'warning',
-      'Không đủ câu hỏi tạo mã đề',
-      `Ngân hàng hiện tại chỉ tạo được tối đa ${variantCapacity.value.maxDistinctOrders} mã đề không trùng hoàn toàn!`,
-    )
-    return
+  if (parsedVariantCount > 1) {
+    if (
+      variantMode.value === 'shuffle_only' &&
+      parsedVariantCount > variantCapacity.value.maxShuffleOnlyVariants
+    ) {
+      showToast(
+        'warning',
+        'Vượt giới hạn đảo thứ tự',
+        `Với ${grandTotal.value} câu/đề chỉ đảo được tối đa ${variantCapacity.value.maxShuffleOnlyVariants} mã đề khác thứ tự!`,
+      )
+      return
+    }
+    if (
+      variantMode.value === 'max_overlap' &&
+      Math.floor((Number(maxOverlapPercent.value) / 100) * grandTotal.value) === 0 &&
+      parsedVariantCount > variantCapacity.value.maxDisjointVariants
+    ) {
+      showToast(
+        'warning',
+        'Không đủ câu cho 0% trùng lặp',
+        `Để không trùng câu nào (0%), ngân hàng hiện chỉ tạo được tối đa ${variantCapacity.value.maxDisjointVariants} mã đề!`,
+      )
+      return
+    }
+    if (
+      variantMode.value === 'auto' &&
+      parsedVariantCount > variantCapacity.value.maxDistinctOrders
+    ) {
+      showToast(
+        'warning',
+        'Không đủ câu hỏi tạo mã đề',
+        `Ngân hàng hiện tại chỉ tạo được tối đa ${variantCapacity.value.maxDistinctOrders} mã đề không trùng hoàn toàn!`,
+      )
+      return
+    }
   }
   if (isSubmitting.value) return
 
   isSubmitting.value = true
   try {
-    await createExamFromBankApi({
+    const created = await createExamFromBankApi({
       name: nameExam.value.trim(),
       subjectId: Number(selectedSubjectKey.value),
       duration: Number(duration.value),
       totalScore: Number(totalScore.value) || 10,
       variantCount: parsedVariantCount,
+      variantMode: parsedVariantCount > 1 ? variantMode.value : 'auto',
+      maxOverlapPercent:
+        parsedVariantCount > 1 && variantMode.value === 'max_overlap'
+          ? Number(maxOverlapPercent.value)
+          : undefined,
       isPublic,
       matrix: matrixRows.value.map((r) => ({
         chapterId: r.chapterId,
@@ -920,9 +1074,13 @@ const submitExamFromBank = async (isPublic: boolean) => {
     })
 
     isOpenPreview.value = false
+    const overlapSuffix =
+      parsedVariantCount > 1 && created?.overlapStats
+        ? ` • Trùng TB: ${created.overlapStats.avgOverlapPercent}%`
+        : ''
     const variantDesc =
       parsedVariantCount > 1
-        ? ` gồm ${parsedVariantCount} mã đề (${grandTotal.value} câu/mã)`
+        ? ` gồm ${parsedVariantCount} mã đề (${grandTotal.value} câu/mã${overlapSuffix})`
         : ` gồm ${grandTotal.value} câu hỏi`
     showToast(
       'success',

@@ -258,50 +258,79 @@
         <!-- Variant Switcher Bar (chỉ hiện khi bộ đề có nhiều mã đề) -->
         <div
           v-if="hasVariants && !isEditMode"
-          class="bg-indigo-50/60 rounded-2xl border border-indigo-200/70 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          class="bg-indigo-50/60 rounded-2xl border border-indigo-200/70 p-3.5 sm:p-4 flex flex-col gap-3"
         >
-          <div class="flex items-center gap-2.5 min-w-0">
-            <div class="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
-              <Icon name="copy" size="18" />
-            </div>
-            <div class="min-w-0">
-              <div class="text-sm font-bold text-indigo-950">
-                {{ activeVariantCode ? `Đang xem Mã đề ${activeVariantCode}` : 'Đang xem toàn bộ kho câu hỏi của bộ đề' }}
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div class="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
+                <Icon name="copy" size="18" />
               </div>
-              <p class="text-xs text-indigo-700/80">
-                Bộ đề gồm {{ examData.variants.length }} mã đề riêng biệt • Mỗi thí sinh trong ca thi nhận 1 mã đề khác nhau
-              </p>
+              <div class="min-w-0">
+                <div class="text-sm font-bold text-indigo-950">
+                  {{ activeVariantCode ? `Đang xem Mã đề ${activeVariantCode}` : 'Đang xem toàn bộ kho câu hỏi của bộ đề' }}
+                </div>
+                <p class="text-xs text-indigo-700/80">
+                  {{ examData.variants.length }} mã đề ({{ examData.variants[0]?.code }} – {{ examData.variants[examData.variants.length - 1]?.code }})
+                  • {{ examData.questionsPerVariant }} câu/mã
+                  • Kho dùng: {{ examData.questions.length }} câu
+                  <template v-if="examData.overlapStats">
+                    • Trùng TB: <strong class="text-indigo-900">{{ examData.overlapStats.avgOverlapPercent }}%</strong>
+                    (tối đa {{ examData.overlapStats.maxOverlapPercent }}%)
+                  </template>
+                </p>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 shrink-0 no-print">
+              <button
+                type="button"
+                @click="isAnswerMatrixOpen = true"
+                class="h-10 px-3 rounded-lg border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-100/70 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+                title="Xem bảng đáp án tổng hợp tất cả mã đề"
+              >
+                <Icon name="table" size="15" />
+                <span>Bảng đáp án</span>
+              </button>
+              <button
+                type="button"
+                @click="stepVariant(-1)"
+                :disabled="currentVariantIndex <= 0"
+                class="h-10 px-2.5 rounded-lg border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-100/60 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold cursor-pointer transition-colors"
+                title="Mã đề trước"
+              >
+                <Icon name="chevron-left" size="16" />
+              </button>
+              <DropdownFilter
+                v-model="selectedVariantKey"
+                :list="variantFilterOptions"
+                icon="copy"
+                class="w-44 sm:w-48 shrink-0"
+                button-class="mt-0"
+                menu-class="!min-w-[195px] max-h-64 overflow-y-auto"
+              />
+              <button
+                type="button"
+                @click="stepVariant(1)"
+                :disabled="currentVariantIndex < 0 || currentVariantIndex >= examData.variants.length - 1"
+                class="h-10 px-2.5 rounded-lg border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-100/60 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold cursor-pointer transition-colors"
+                title="Mã đề tiếp theo"
+              >
+                <Icon name="chevron-right" size="16" />
+              </button>
             </div>
           </div>
+        </div>
 
-          <div class="flex items-center gap-2 shrink-0 no-print">
-            <button
-              type="button"
-              @click="stepVariant(-1)"
-              :disabled="currentVariantIndex <= 0"
-              class="h-10 px-2.5 rounded-lg border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-100/60 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold cursor-pointer transition-colors"
-              title="Mã đề trước"
-            >
-              <Icon name="chevron-left" size="16" />
-            </button>
-            <DropdownFilter
-              v-model="selectedVariantKey"
-              :list="variantFilterOptions"
-              icon="copy"
-              class="w-48 sm:w-52 shrink-0"
-              button-class="mt-0"
-              menu-class="!min-w-[200px] max-h-64 overflow-y-auto"
-            />
-            <button
-              type="button"
-              @click="stepVariant(1)"
-              :disabled="currentVariantIndex < 0 || currentVariantIndex >= examData.variants.length - 1"
-              class="h-10 px-2.5 rounded-lg border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-100/60 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold cursor-pointer transition-colors"
-              title="Mã đề tiếp theo"
-            >
-              <Icon name="chevron-right" size="16" />
-            </button>
-          </div>
+        <!-- Ghi chú đồng bộ khi chỉnh sửa bộ đề nhiều mã -->
+        <div
+          v-else-if="hasVariants && isEditMode"
+          class="bg-amber-50/70 rounded-2xl border border-amber-200/80 p-3.5 text-xs text-amber-900 flex items-start gap-2.5"
+        >
+          <Icon name="info-circle" size="17" class="text-amber-600 shrink-0 mt-0.5" />
+          <span>
+            Bạn đang chỉnh sửa trên <strong>kho {{ examData.questions.length }} câu hỏi gốc</strong> của bộ đề gồm
+            <strong>{{ examData.variants.length }} mã đề</strong>. Mọi chỉnh sửa nội dung hoặc đáp án đúng sẽ tự động cập nhật đồng bộ cho tất cả các mã đề chứa câu hỏi đó.
+          </span>
         </div>
 
         <!-- Toolbar: Search + Difficulty Filter + Add Question Button -->
@@ -779,6 +808,85 @@
       </template>
     </Popup>
 
+    <!-- Popup Bảng đáp án tổng hợp tất cả mã đề -->
+    <Popup
+      v-model="isAnswerMatrixOpen"
+      title="Bảng đáp án tổng hợp các mã đề"
+      :desc="`${examData.nameExam} • ${examData.variants.length} mã đề • ${examData.questionsPerVariant} câu/mã`"
+      icon="table"
+      width="920px"
+      btnAcceptText="Xuất file CSV đáp án"
+      btnCancelText="Đóng"
+      btnAcceptIcon="download"
+      @accept="handleExportAnswerMatrixCsv"
+      @cancel="isAnswerMatrixOpen = false"
+    >
+      <template #custom-body>
+        <div class="p-4 sm:p-5 flex flex-col gap-3.5">
+          <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-600">
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span>Tổng số mã: <strong class="text-slate-900">{{ examData.variants.length }}</strong></span>
+              <span>•</span>
+              <span>Số câu/mã: <strong class="text-slate-900">{{ examData.questionsPerVariant }}</strong></span>
+              <template v-if="examData.overlapStats">
+                <span>•</span>
+                <span>Trùng TB: <strong class="text-indigo-700">{{ examData.overlapStats.avgOverlapPercent }}%</strong></span>
+                <span>•</span>
+                <span>Trùng tối đa: <strong class="text-amber-700">{{ examData.overlapStats.maxOverlapPercent }}%</strong></span>
+              </template>
+            </div>
+            <button
+              type="button"
+              @click="handleCopyAnswerMatrix"
+              class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:border-primary hover:text-primary text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+            >
+              <Icon name="copy" size="13" />
+              <span>Sao chép cho Excel</span>
+            </button>
+          </div>
+
+          <div class="max-h-[420px] overflow-auto rounded-xl border border-gray-200 custom-scrollbar">
+            <table class="w-full border-collapse text-xs text-center">
+              <thead class="sticky top-0 z-10 bg-slate-100 text-slate-700 font-bold">
+                <tr>
+                  <th class="sticky left-0 z-20 bg-slate-100 py-2.5 px-3 border-b border-r border-gray-200 whitespace-nowrap">
+                    Câu
+                  </th>
+                  <th
+                    v-for="v in examData.variants"
+                    :key="v.id"
+                    class="py-2.5 px-3 border-b border-r border-gray-200 font-mono whitespace-nowrap"
+                  >
+                    Mã {{ v.code }}
+                  </th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100 bg-white">
+                <tr
+                  v-for="row in answerMatrixRows"
+                  :key="row.questionNumber"
+                  class="hover:bg-slate-50/80"
+                >
+                  <td class="sticky left-0 z-[5] bg-slate-50 py-2 px-3 font-bold text-slate-700 border-r border-gray-200 whitespace-nowrap">
+                    Câu {{ row.questionNumber }}
+                  </td>
+                  <td
+                    v-for="(ans, idx) in row.answers"
+                    :key="idx"
+                    class="py-2 px-3 border-r border-gray-100 font-mono font-bold text-emerald-700"
+                  >
+                    <span class="inline-flex items-center justify-center w-6 h-6 rounded-md bg-emerald-50 border border-emerald-200/70">
+                      {{ ans }}
+                    </span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </template>
+    </Popup>
+
     <!-- Confirm Delete Question Popup -->
     <PopupConfirm
       v-model="isDeleteConfirmOpen"
@@ -818,6 +926,7 @@ import {
   type BankSubjectMatrixDto,
   type ExamDetailDto,
   type ExamVariantDto,
+  type VariantOverlapStatsDto,
 } from '@/api/exam.api'
 import { rebalancePointsPreservingWeights } from '@/utils/questionParser'
 
@@ -864,6 +973,7 @@ interface ExamMeta {
   variantCount: number
   questionsPerVariant: number
   variants: ExamVariantDto[]
+  overlapStats: VariantOverlapStatsDto | null
   createdAt: string
   usedSessions: UsedSession[]
   questions: ExamQuestion[]
@@ -889,6 +999,7 @@ const showAnswerKey = ref(true)
 const questionSearch = ref('')
 const difficultyFilter = ref<string>('all')
 const selectedVariantKey = ref<string>('all')
+const isAnswerMatrixOpen = ref(false)
 const activeQuestionNumber = ref<number>(1)
 const subjectsList = ref<BankSubjectMatrixDto[]>([])
 
@@ -930,6 +1041,7 @@ const createEmptyExam = (): ExamMeta => ({
   variantCount: 1,
   questionsPerVariant: 0,
   variants: [],
+  overlapStats: null,
   createdAt: '',
   usedSessions: [],
   questions: [],
@@ -951,6 +1063,7 @@ const mapDtoToExamMeta = (dto: ExamDetailDto): ExamMeta => ({
   variantCount: dto.variantCount || 1,
   questionsPerVariant: dto.questionsPerVariant || (dto.questions || []).length,
   variants: dto.variants || [],
+  overlapStats: dto.overlapStats || null,
   createdAt: dto.createdAt,
   usedSessions: dto.usedSessions || [],
   questions: (dto.questions || []).map((q) => ({
@@ -1092,6 +1205,59 @@ const stepVariant = (delta: number) => {
   const nextIdx = currentVariantIndex.value + delta
   if (nextIdx >= 0 && nextIdx < examData.value.variants.length) {
     selectedVariantKey.value = String(examData.value.variants[nextIdx]!.id)
+  }
+}
+
+const answerMatrixRows = computed(() => {
+  if (!hasVariants.value) return []
+  const qMap = new Map(examData.value.questions.map((q) => [q.id, q]))
+  const maxRows = Math.max(
+    examData.value.questionsPerVariant || 0,
+    ...examData.value.variants.map((v) => v.questionIds.length),
+  )
+  const rows: { questionNumber: number; answers: string[] }[] = []
+  for (let i = 0; i < maxRows; i++) {
+    rows.push({
+      questionNumber: i + 1,
+      answers: examData.value.variants.map((v) => {
+        const qId = v.questionIds[i]
+        const q = qId !== undefined ? qMap.get(qId) : undefined
+        return q?.correctAnswer || '-'
+      }),
+    })
+  }
+  return rows
+})
+
+const handleExportAnswerMatrixCsv = () => {
+  if (!hasVariants.value || answerMatrixRows.value.length === 0) return
+  const header = ['Câu', ...examData.value.variants.map((v) => `Mã ${v.code}`)]
+  const lines = [
+    header.join(','),
+    ...answerMatrixRows.value.map((r) => [`Câu ${r.questionNumber}`, ...r.answers].join(',')),
+  ]
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `bang-dap-an-${examData.value.code.toLowerCase() || 'de-thi'}.csv`
+  a.click()
+  URL.revokeObjectURL(url)
+  showToast('success', 'Xuất file thành công', `Đã tải bảng đáp án của ${examData.value.variants.length} mã đề!`)
+}
+
+const handleCopyAnswerMatrix = async () => {
+  if (!hasVariants.value || answerMatrixRows.value.length === 0) return
+  const header = ['Câu', ...examData.value.variants.map((v) => `Mã ${v.code}`)]
+  const tsv = [
+    header.join('\t'),
+    ...answerMatrixRows.value.map((r) => [`Câu ${r.questionNumber}`, ...r.answers].join('\t')),
+  ].join('\n')
+  try {
+    await navigator.clipboard.writeText(tsv)
+    showToast('success', 'Đã sao chép', 'Bạn có thể dán trực tiếp bảng đáp án vào Excel hoặc Word.')
+  } catch {
+    showToast('warning', 'Không thể sao chép', 'Trình duyệt từ chối quyền clipboard, vui lòng dùng nút Xuất file CSV.')
   }
 }
 

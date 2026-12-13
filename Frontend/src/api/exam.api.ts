@@ -17,6 +17,7 @@ export interface ExamItemDto {
   variantCount?: number
   variantCodes?: string[]
   distinctSetCount?: number
+  overlapStats?: VariantOverlapStatsDto | null
   createdAt: string
 }
 
@@ -64,12 +65,23 @@ export interface CreateManualExamPayload {
   }[]
 }
 
+export type ExamVariantMode = 'auto' | 'max_overlap' | 'shuffle_only'
+
+export interface VariantOverlapStatsDto {
+  avgOverlapPercent: number
+  maxOverlapPercent: number
+  minOverlapPercent: number
+  distinctSetCount: number
+}
+
 export interface CreateFromBankPayload {
   name: string
   subjectId: number
   duration: number
   totalScore?: number
   variantCount?: number
+  variantMode?: ExamVariantMode
+  maxOverlapPercent?: number
   isPublic: boolean
   matrix: {
     chapterId: number
@@ -126,6 +138,7 @@ export interface ExamDetailDto {
   variantCount?: number
   questionsPerVariant?: number
   variants?: ExamVariantDto[]
+  overlapStats?: VariantOverlapStatsDto | null
   createdAt: string
   usedSessions: ExamUsedSessionDto[]
   questions: ExamDetailQuestionDto[]
