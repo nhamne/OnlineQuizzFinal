@@ -1927,15 +1927,14 @@ Câu 4: [Rất khó] Nội dung câu hỏi...
             <label class="text-xs font-semibold uppercase tracking-wider text-black/80 block mb-1.5">
               Thuộc môn học <span class="text-red-500">*</span>
             </label>
-            <select
+            <DropdownFilter
               v-model="chapterForm.subject"
-              class="w-full px-3.5 py-2.5 text-xs sm:text-sm border border-gray-300 rounded-xl bg-white text-gray-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15"
-            >
-              <option value="" disabled>-- Chọn môn học --</option>
-              <option v-for="subj in listSubject" :key="subj.id" :value="subj.name">
-                {{ subj.name }}
-              </option>
-            </select>
+              :list="chapterSubjectOptions"
+              placeholder="-- Chọn môn học --"
+              icon="book"
+              button-class="px-3.5 py-2.5 rounded-xl h-[42px]"
+              text-class="text-xs sm:text-sm font-normal text-gray-800"
+            />
           </div>
           <div>
             <label class="text-xs font-semibold uppercase tracking-wider text-black/80 block mb-1.5">
@@ -2258,6 +2257,9 @@ const selectedChapterFilterModel = computed({
 
 // Subjects List & Chapters Map (loaded from API)
 const listSubject = ref<SubjectItem[]>([])
+const chapterSubjectOptions = computed(() =>
+  listSubject.value.map((subj) => ({ key: subj.name, name: subj.name })),
+)
 const chaptersBySubject = ref<Record<string, ChapterItem[]>>({})
 const listQuestionBank = ref<BankQuestion[]>([])
 const sharedSubjects = ref<SharedSubjectDto[]>([])

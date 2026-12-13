@@ -78,28 +78,26 @@
           <label class="text-xs font-semibold uppercase tracking-wider text-gray-700 block mb-1.5">
             Mức độ cảnh báo
           </label>
-          <select
+          <DropdownFilter
             v-model="formSeverity"
-            class="w-full px-3.5 py-2.5 text-sm border border-gray-300 rounded-xl bg-white outline-none focus:border-primary"
-          >
-            <option value="info">Thông tin hệ thống (Xanh dương)</option>
-            <option value="warning">Cảnh báo bảo mật (Vàng cam)</option>
-            <option value="critical">Khẩn cấp / Sự cố bảo mật (Đỏ)</option>
-          </select>
+            :list="severityOptions"
+            icon="warning"
+            button-class="px-3.5 py-2.5 rounded-xl h-[42px]"
+            text-class="text-sm font-normal text-gray-800"
+          />
         </div>
 
         <div>
           <label class="text-xs font-semibold uppercase tracking-wider text-gray-700 block mb-1.5">
             Đối tượng nhận
           </label>
-          <select
+          <DropdownFilter
             v-model="formTargetRole"
-            class="w-full px-3.5 py-2.5 text-sm border border-gray-300 rounded-xl bg-white outline-none focus:border-primary"
-          >
-            <option value="all">Toàn hệ thống (Giáo viên &amp; Học sinh)</option>
-            <option value="teacher">Chỉ Giáo viên</option>
-            <option value="student">Chỉ Học sinh</option>
-          </select>
+            :list="targetRoleOptions"
+            icon="community"
+            button-class="px-3.5 py-2.5 rounded-xl h-[42px]"
+            text-class="text-sm font-normal text-gray-800"
+          />
         </div>
 
         <div>
@@ -224,6 +222,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import Button from '@/components/custom/Button.vue'
+import DropdownFilter from '@/components/custom/DropdownFilter.vue'
 import Icon from '@/components/custom/Icon.vue'
 import ToastMessage from '@/components/custom/ToastMessage.vue'
 import {
@@ -247,6 +246,18 @@ const formContent = ref('')
 const formSeverity = ref<AnnouncementSeverity>('warning')
 const formTargetRole = ref<AnnouncementTargetRole>('all')
 const formExpiresAt = ref('')
+
+const severityOptions = [
+  { key: 'info', name: 'Thông tin hệ thống (Xanh dương)' },
+  { key: 'warning', name: 'Cảnh báo bảo mật (Vàng cam)' },
+  { key: 'critical', name: 'Khẩn cấp / Sự cố bảo mật (Đỏ)' },
+]
+
+const targetRoleOptions = [
+  { key: 'all', name: 'Toàn hệ thống (Giáo viên & Học sinh)' },
+  { key: 'teacher', name: 'Chỉ Giáo viên' },
+  { key: 'student', name: 'Chỉ Học sinh' },
+]
 
 const toastState = ref({
   isOpen: false,
