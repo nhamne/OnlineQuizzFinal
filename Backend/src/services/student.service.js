@@ -778,27 +778,40 @@ const syncParticipantAnswers = async (studentId, participantId, answers = []) =>
       (participant.participant_answer || []).map((pa) => [pa.question_id, pa]),
     );
 
-    await prisma.$transaction(async (tx) => {
-      for (const { questionId, answerId } of validEntries) {
-        const existing = existingMap.get(questionId);
-        if (existing) {
-          if (existing.answer_id !== answerId) {
-            await tx.participant_answer.update({
-              where: { id: existing.id },
-              data: { answer_id: answerId },
-            });
-          }
-        } else {
-          await tx.participant_answer.create({
-            data: {
-              participant_id: pid,
-              question_id: questionId,
-              answer_id: answerId,
-            },
-          });
+    const toCreate = [];
+    const toUpdate = [];
+    for (const { questionId, answerId } of validEntries) {
+      const existing = existingMap.get(questionId);
+      if (existing) {
+        if (existing.answer_id !== answerId) {
+          toUpdate.push({ id: existing.id, answerId });
         }
+      } else {
+        toCreate.push({
+          participant_id: pid,
+          question_id: questionId,
+          answer_id: answerId,
+        });
       }
-    });
+    }
+
+    if (toCreate.length > 0 || toUpdate.length > 0) {
+      await prisma.$transaction(async (tx) => {
+        if (toCreate.length > 0) {
+          await tx.participant_answer.createMany({ data: toCreate });
+        }
+        if (toUpdate.length > 0) {
+          await Promise.all(
+            toUpdate.map((item) =>
+              tx.participant_answer.update({
+                where: { id: item.id },
+                data: { answer_id: item.answerId },
+              }),
+            ),
+          );
+        }
+      });
+    }
   }
 
   if (validEntries.length > 0) {

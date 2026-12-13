@@ -1,6 +1,31 @@
-const rateLimit = require("express-rate-limit");
+const jwt = require("jsonwebtoken");
+const { rateLimit, ipKeyGenerator } = require("express-rate-limit");
 const { writeAuditLog } = require("../services/auditLog.service");
-const { GEO_BLOCK_MODE, GEO_ALLOWED_COUNTRIES } = require("../config/security");
+const { GEO_BLOCK_MODE, GEO_ALLOWED_COUNTRIES, JWT_SECRET } = require("../config/security");
+
+/**
+ * Tạo khóa Rate Limit thông minh (chống chặn nhầm 429 khi 100 học sinh thi chung 1 IP Wi-Fi/NAT trường học):
+ * - Nếu request có Access Token JWT hợp lệ (đã xác thực chữ ký bằng JWT_SECRET) -> giới hạn riêng theo `user:<id>`.
+ * - Nếu khách chưa đăng nhập / token giả / hết hạn / bot -> giới hạn chặt theo IP (`ip:<normalizedIp>`).
+ */
+const rateLimitKeyByUserOrIp = (req) => {
+  const authHeader = req.headers?.authorization;
+  if (typeof authHeader === "string" && authHeader.startsWith("Bearer ")) {
+    const token = authHeader.slice(7).trim();
+    if (token) {
+      try {
+        const decoded = jwt.verify(token, JWT_SECRET);
+        const uid = Number(decoded?.userID);
+        if (Number.isInteger(uid) && uid > 0) {
+          return `user:${uid}`;
+        }
+      } catch {
+        // Token không hợp lệ/hết hạn -> rơi về đếm theo IP để chống spam/DDoS
+      }
+    }
+  }
+  return `ip:${ipKeyGenerator(req.ip || "unknown")}`;
+};
 
 const allowedCorsOrigins = (process.env.FRONTEND_URL || "http://localhost:5173")
   .split(",")
@@ -26,6 +51,7 @@ const ensureCorsHeadersOnRateLimit = (req, res, retryAfterSeconds = 60) => {
 const globalApiLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 phút
   max: 240,
+  keyGenerator: rateLimitKeyByUserOrIp,
   standardHeaders: "draft-8",
   legacyHeaders: false,
   // Kênh SSE /api/auth/session-events dùng bộ giới hạn riêng (sseStreamLimiter) để tránh bị ảnh hưởng bởi burst API thường
@@ -49,6 +75,7 @@ const globalApiLimiter = rateLimit({
 const sseStreamLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 phút
   max: 60,
+  keyGenerator: rateLimitKeyByUserOrIp,
   standardHeaders: "draft-8",
   legacyHeaders: false,
   handler: (req, res) => {
@@ -242,6 +269,7 @@ const geoGuard = (req, res, next) => {
 };
 
 module.exports = {
+  rateLimitKeyByUserOrIp,
   globalApiLimiter,
   sseStreamLimiter,
   authBruteForceLimiter,

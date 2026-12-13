@@ -747,10 +747,18 @@ onMounted(async () => {
       }
     }, 500)
 
-    // Đồng bộ ngầm đáp án & kiểm tra lại giờ chuẩn Server mỗi 20 giây
-    syncInterval = setInterval(() => {
-      syncAnswersWithServer(false)
-    }, 20000)
+    // Đồng bộ ngầm đáp án & kiểm tra lại giờ chuẩn Server theo chu kỳ 20–25 giây có độ trễ ngẫu nhiên (Jitter)
+    // để tránh 100 thí sinh bắn request đồng loạt cùng 1 giây (Thundering Herd)
+    const scheduleNextSync = () => {
+      const jitterMs = 20000 + Math.floor(Math.random() * 5000)
+      syncInterval = setTimeout(async () => {
+        await syncAnswersWithServer(false)
+        if (!isSubmitting.value && examData.value) {
+          scheduleNextSync()
+        }
+      }, jitterMs)
+    }
+    scheduleNextSync()
   } catch (error: any) {
     loadError.value = error.message || 'Không thể khởi tạo bài thi'
   } finally {
@@ -760,7 +768,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   if (timerInterval) clearInterval(timerInterval)
-  if (syncInterval) clearInterval(syncInterval)
+  if (syncInterval) clearTimeout(syncInterval)
   if (resizeCheckTimeout) clearTimeout(resizeCheckTimeout)
   document.removeEventListener('visibilitychange', handleVisibilityChange)
   window.removeEventListener('blur', handleWindowBlur)
@@ -812,15 +820,42 @@ const handleSubmitExam = async (
 ) => {
   if (!examData.value || isSubmitting.value) return
   isSubmitting.value = true
+  if (timerInterval) clearInterval(timerInterval)
+  if (syncInterval) clearTimeout(syncInterval)
 
   try {
+    // Khi hết giờ hàng loạt, rải nhẹ độ trễ ngẫu nhiên 0–2.5 giây (Jitter) để tránh 100 thí sinh nộp bài dồn 1 tích tắc
+    if (submitReason === 'timeout') {
+      const timeoutJitterMs = Math.floor(Math.random() * 2500)
+      await new Promise((resolve) => setTimeout(resolve, timeoutJitterMs))
+    }
+
     await flushIntegrityEvents()
     const finalAnswers = Object.entries(userAnswer.value)
       .filter(([, aid]) => Number(aid) > 0)
       .map(([qid, aid]) => ({ questionId: Number(qid), answerId: Number(aid) }))
-    const res = await submitStudentExamApi(examData.value.participantId, finalAnswers, submitReason)
-    if (timerInterval) clearInterval(timerInterval)
-    if (syncInterval) clearInterval(syncInterval)
+
+    // Tự động thử lại tối đa 3 lần khi gặp lỗi nghẽn mạng / 5xx nhất thời lúc cao điểm phòng thi
+    let res: { participantId: number; score: number } | null = null
+    let lastError: any = null
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        res = await submitStudentExamApi(examData.value.participantId, finalAnswers, submitReason)
+        break
+      } catch (err: any) {
+        lastError = err
+        const msg = String(err?.message || '')
+        const isTransient =
+          !navigator.onLine ||
+          /Failed to fetch|NetworkError|502|503|504|429|timeout/i.test(msg)
+        if (!isTransient || attempt === 3) {
+          throw err
+        }
+        await new Promise((resolve) => setTimeout(resolve, attempt * 1000 + Math.floor(Math.random() * 500)))
+      }
+    }
+
+    if (!res) throw lastError || new Error('Không thể nộp bài thi')
     clearLocalDraft()
     router.replace(`/student/results/${res.participantId}`)
   } catch (error: any) {
