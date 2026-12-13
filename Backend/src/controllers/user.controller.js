@@ -11,6 +11,7 @@ const handleControllerError = (res, error) => {
     return res.status(error.statusCode).json({
       success: false,
       ...(error.code ? { code: error.code } : {}),
+      ...(error.meta ? error.meta : {}),
       message: error.message,
     });
   }
@@ -40,13 +41,45 @@ const updateProfile = async (req, res) => {
   }
 };
 
+const sendChangePasswordOtp = async (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body || {};
+    const result = await userService.sendChangePasswordOtp(
+      req.user.userID,
+      currentPassword,
+      newPassword,
+    );
+    writeAuditLog({
+      userId: req.user.userID,
+      actorEmail: result.email,
+      actorRole: req.user.role || null,
+      action: "password_change_otp_sent",
+      resource: "user:password",
+      status: "info",
+      req,
+      detail: `Gửi mã OTP xác nhận đổi mật khẩu tới ${result.maskedEmail}`,
+    });
+    res.status(200).json({
+      success: true,
+      message: result.message,
+      maskedEmail: result.maskedEmail,
+      expiresInSeconds: result.expiresInSeconds,
+      resendCooldownSeconds: result.resendCooldownSeconds,
+      ...(result.devOtp ? { devOtp: result.devOtp } : {}),
+    });
+  } catch (error) {
+    handleControllerError(res, error);
+  }
+};
+
 const changePassword = async (req, res) => {
   try {
-    const { currentPassword, newPassword } = req.body;
+    const { currentPassword, newPassword, otp } = req.body || {};
     const result = await userService.changePassword(
       req.user.userID,
       currentPassword,
       newPassword,
+      otp,
     );
     writeAuditLog({
       userId: req.user.userID,
@@ -56,7 +89,7 @@ const changePassword = async (req, res) => {
       resource: "user:password",
       status: "success",
       req,
-      detail: "Người dùng tự thay đổi mật khẩu tài khoản",
+      detail: "Người dùng tự thay đổi mật khẩu tài khoản (đã xác thực Email OTP)",
     });
     res.status(200).json({ success: true, message: result.message });
   } catch (error) {
@@ -211,6 +244,7 @@ const markMyNoticesRead = async (req, res) => {
 module.exports = {
   getProfile,
   updateProfile,
+  sendChangePasswordOtp,
   changePassword,
   serveUserMedia,
   updateMedia,

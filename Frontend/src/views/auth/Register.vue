@@ -164,6 +164,26 @@
       </div>
     </div>
 
+    <!-- Popup Xác thực Email OTP khi đăng ký -->
+    <EmailOtpModal
+      v-model="isRegisterOtpModalOpen"
+      v-model:otp="registerOtpCode"
+      title="Xác thực Email đăng ký"
+      desc="Nhập mã OTP 6 chữ số đã được gửi tới email của bạn để hoàn tất tạo tài khoản."
+      acceptText="Xác nhận & Tạo tài khoản"
+      :email="pendingRegister?.email || ''"
+      :maskedEmail="pendingRegister?.maskedEmail || ''"
+      :errorMessage="registerOtpError"
+      :devOtp="registerDevOtp"
+      :isSubmitting="isVerifyingRegisterOtp"
+      :isResending="isResendingRegisterOtp"
+      :cooldownTrigger="registerOtpCooldownTrigger"
+      :cooldownSeconds="registerOtpCooldownSeconds"
+      @submit="handleConfirmRegisterOtp"
+      @resend="handleResendRegisterOtp"
+      @cancel="pendingRegister = null"
+    />
+
     <!-- Popup Xác thực 2FA nếu tài khoản Google đã tồn tại và có bật 2FA -->
     <Popup
       v-model="is2FAModalOpen"
@@ -214,6 +234,7 @@
 import Icon from '@/components/custom/Icon.vue'
 import Input from '@/components/custom/Input.vue'
 import PasswordStrengthMeter from '@/components/custom/PasswordStrengthMeter.vue'
+import EmailOtpModal from '@/components/custom/EmailOtpModal.vue'
 import Popup from '@/components/custom/Popup.vue'
 import TermsPolicyModal from '@/components/custom/TermsPolicyModal.vue'
 import ToastMessage from '@/components/custom/ToastMessage.vue'
@@ -223,7 +244,13 @@ import { validateEmailFormat, validateFullNameFormat } from '@/utils/inputValida
 import { loadGoogleGsiScript } from '@/utils/googleGsi'
 import { isTurnstileEnabled } from '@/utils/turnstile'
 import { type Ref, inject, onMounted, ref, watch } from 'vue'
-import { googleLoginApi, registerApi, verifyAdmin2FALoginApi } from '@/api/auth.api'
+import {
+  googleLoginApi,
+  registerApi,
+  resendRegisterOtpApi,
+  sendRegisterOtpApi,
+  verifyAdmin2FALoginApi,
+} from '@/api/auth.api'
 import { useAuthStore } from '@/stores/authStore'
 import { useRouter } from 'vue-router'
 
@@ -248,6 +275,24 @@ const pending2FA = ref<{ tempToken: string; email: string } | null>(null)
 const login2FACode = ref('')
 const login2FAError = ref('')
 const isVerifying2FA = ref(false)
+
+const isRegisterOtpModalOpen = ref(false)
+const pendingRegister = ref<{
+  email: string
+  maskedEmail: string
+  password: string
+  fullName: string
+  role: string
+  acceptedPolicy: boolean
+  otpToken: string
+} | null>(null)
+const registerOtpCode = ref('')
+const registerOtpError = ref('')
+const registerDevOtp = ref('')
+const isVerifyingRegisterOtp = ref(false)
+const isResendingRegisterOtp = ref(false)
+const registerOtpCooldownTrigger = ref(0)
+const registerOtpCooldownSeconds = ref(45)
 
 if (currentRole) {
   watch(currentRole, () => {
@@ -300,21 +345,88 @@ const handleRegister = async () => {
   errorMessage.value = ''
 
   try {
-    await registerApi(
-      email.value,
+    const cleanEmail = email.value.trim().toLowerCase()
+    const cleanFullName = fullName.value.trim()
+    const targetRole = currentRole?.value || 'student'
+    const res = await sendRegisterOtpApi(
+      cleanEmail,
       password.value,
-      fullName.value,
-      currentRole?.value || 'student',
+      cleanFullName,
+      targetRole,
       registerCaptchaToken.value || undefined,
       acceptedPolicy.value,
     )
-    isOpenToastMessage.value = true
-    router.push('/auth/login')
+    pendingRegister.value = {
+      email: res.email || cleanEmail,
+      maskedEmail: res.maskedEmail || cleanEmail,
+      password: password.value,
+      fullName: cleanFullName,
+      role: targetRole,
+      acceptedPolicy: acceptedPolicy.value,
+      otpToken: res.otpToken || '',
+    }
+    registerOtpCode.value = ''
+    registerOtpError.value = ''
+    registerDevOtp.value = res.devOtp || ''
+    registerOtpCooldownSeconds.value = res.resendCooldownSeconds || 45
+    registerOtpCooldownTrigger.value += 1
+    isRegisterOtpModalOpen.value = true
+    registerTurnstileRef.value?.reset()
   } catch (error: any) {
     errorMessage.value = error.message
     registerTurnstileRef.value?.reset()
   } finally {
     isLoading.value = false
+  }
+}
+
+const handleConfirmRegisterOtp = async (otp: string) => {
+  if (!pendingRegister.value || isVerifyingRegisterOtp.value) return
+  if (!/^\d{6}$/.test(otp)) {
+    registerOtpError.value = 'Vui lòng nhập đủ mã OTP gồm 6 chữ số.'
+    return
+  }
+  isVerifyingRegisterOtp.value = true
+  registerOtpError.value = ''
+  try {
+    await registerApi(
+      pendingRegister.value.email,
+      pendingRegister.value.password,
+      pendingRegister.value.fullName,
+      pendingRegister.value.role,
+      otp,
+      pendingRegister.value.acceptedPolicy,
+    )
+    isRegisterOtpModalOpen.value = false
+    pendingRegister.value = null
+    isOpenToastMessage.value = true
+    setTimeout(() => {
+      router.push('/auth/login')
+    }, 900)
+  } catch (err: any) {
+    registerOtpError.value = err.message || 'Mã OTP không chính xác hoặc đã hết hạn.'
+  } finally {
+    isVerifyingRegisterOtp.value = false
+  }
+}
+
+const handleResendRegisterOtp = async () => {
+  if (!pendingRegister.value?.otpToken || isResendingRegisterOtp.value) return
+  isResendingRegisterOtp.value = true
+  registerOtpError.value = ''
+  try {
+    const res = await resendRegisterOtpApi(pendingRegister.value.otpToken)
+    registerDevOtp.value = res.devOtp || ''
+    registerOtpCooldownSeconds.value = res.resendCooldownSeconds || 45
+    registerOtpCooldownTrigger.value += 1
+  } catch (err: any) {
+    registerOtpError.value = err.message || 'Không thể gửi lại mã OTP.'
+    if (err?.retryAfterSeconds) {
+      registerOtpCooldownSeconds.value = err.retryAfterSeconds
+      registerOtpCooldownTrigger.value += 1
+    }
+  } finally {
+    isResendingRegisterOtp.value = false
   }
 }
 

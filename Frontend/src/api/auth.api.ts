@@ -58,12 +58,64 @@ export const verifyAdmin2FALoginApi = async (tempToken: string, code: string) =>
   return parseJsonResponse(response, 'Xác thực 2FA thất bại')
 }
 
-export const registerApi = async (
+export const verifyLoginEmailOtpApi = async (tempToken: string, otp: string) => {
+  const response = await fetch(`${API_AUTH_BASE}/login/verify-email-otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ tempToken, otp }),
+  })
+  return parseJsonResponse(response, 'Xác thực OTP đăng nhập thất bại')
+}
+
+export const resendLoginEmailOtpApi = async (tempToken: string) => {
+  const response = await fetch(`${API_AUTH_BASE}/login/resend-email-otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ tempToken }),
+  })
+  return parseJsonResponse(response, 'Không thể gửi lại mã OTP')
+}
+
+export const sendRegisterOtpApi = async (
   email: string,
   password: string,
   fullName: string,
   role: string,
   captchaToken?: string,
+  acceptedPolicy = true,
+) => {
+  const response = await fetch(`${API_AUTH_BASE}/register/send-otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email,
+      password,
+      fullName,
+      role,
+      acceptedPolicy,
+      ...(captchaToken ? { captchaToken } : {}),
+    }),
+  })
+  return parseJsonResponse(response, 'Không thể gửi mã OTP xác thực email')
+}
+
+export const resendRegisterOtpApi = async (otpToken: string) => {
+  const response = await fetch(`${API_AUTH_BASE}/register/resend-otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ otpToken }),
+  })
+  return parseJsonResponse(response, 'Không thể gửi lại mã OTP')
+}
+
+export const registerApi = async (
+  email: string,
+  password: string,
+  fullName: string,
+  role: string,
+  otp: string,
   acceptedPolicy = true,
 ) => {
   const response = await fetch(`${API_AUTH_BASE}/register`, {
@@ -74,8 +126,8 @@ export const registerApi = async (
       password,
       fullName,
       role,
+      otp,
       acceptedPolicy,
-      ...(captchaToken ? { captchaToken } : {}),
     }),
   })
   return parseJsonResponse(response, 'Đăng ký thất bại')

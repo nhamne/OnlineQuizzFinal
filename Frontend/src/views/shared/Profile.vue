@@ -415,6 +415,26 @@
         </div>
       </div>
     </template>
+
+    <!-- Popup Xác thực Email OTP khi đổi mật khẩu -->
+    <EmailOtpModal
+      v-model="isPasswordOtpModalOpen"
+      v-model:otp="passwordOtpCode"
+      title="Xác nhận đổi mật khẩu qua Email"
+      desc="Nhập mã OTP 6 chữ số đã được gửi tới email của bạn để hoàn tất đổi mật khẩu."
+      acceptText="Xác nhận đổi mật khẩu"
+      :email="email"
+      :maskedEmail="passwordOtpMaskedEmail"
+      :errorMessage="passwordOtpError"
+      :devOtp="passwordOtpDevHint"
+      :isSubmitting="isConfirmingPasswordOtp"
+      :isResending="isResendingPasswordOtp"
+      :cooldownTrigger="passwordOtpCooldownTrigger"
+      :cooldownSeconds="passwordOtpCooldownSeconds"
+      @submit="handleConfirmPasswordOtp"
+      @resend="handleResendPasswordOtp"
+      @cancel="passwordOtpError = ''"
+    />
   </div>
 </template>
 
@@ -427,6 +447,7 @@ import Input from '@/components/custom/Input.vue'
 import DropdownFilter from '@/components/custom/DropdownFilter.vue'
 import DatePicker from '@/components/custom/DatePicker.vue'
 import PasswordStrengthMeter from '@/components/custom/PasswordStrengthMeter.vue'
+import EmailOtpModal from '@/components/custom/EmailOtpModal.vue'
 import TermsPolicyModal from '@/components/custom/TermsPolicyModal.vue'
 import ToastMessage from '@/components/custom/ToastMessage.vue'
 import { validatePasswordByRole } from '@/utils/passwordPolicy'
@@ -444,6 +465,7 @@ import {
   getMy2FAStatusApi,
   getProfileApi,
   resolveMediaUrl,
+  sendChangePasswordOtpApi,
   setupMy2FAApi,
   updateMyMediaApi,
   updateProfileApi,
@@ -776,23 +798,78 @@ const handleSubmit = async () => {
     }
     isSaving.value = true
     try {
-      await changePasswordApi(currentPassword.value, newPassword.value)
-      currentPassword.value = ''
-      newPassword.value = ''
-      confirmPassword.value = ''
-      authStore.updateUser({
-        password_changed_at: new Date().toISOString(),
-        daysSincePasswordChange: 0,
-        passwordExpiredWarning: false,
-        weakPasswordWarning: false,
-        weakPasswordIssues: [],
-      })
-      showToast('success', 'Thành công', 'Đổi mật khẩu thành công!')
+      const res = await sendChangePasswordOtpApi(currentPassword.value, newPassword.value)
+      passwordOtpCode.value = ''
+      passwordOtpError.value = ''
+      passwordOtpMaskedEmail.value = res.maskedEmail || email.value
+      passwordOtpDevHint.value = res.devOtp || ''
+      passwordOtpCooldownSeconds.value = res.resendCooldownSeconds || 45
+      passwordOtpCooldownTrigger.value += 1
+      isPasswordOtpModalOpen.value = true
+      showToast('info', 'Đã gửi mã OTP', res.message || 'Vui lòng kiểm tra email để xác nhận đổi mật khẩu.')
     } catch (error: any) {
-      showToast('error', 'Đổi mật khẩu thất bại', error.message || 'Không thể đổi mật khẩu')
+      showToast('error', 'Không thể gửi mã OTP', error.message || 'Không thể gửi mã xác nhận đổi mật khẩu')
     } finally {
       isSaving.value = false
     }
+  }
+}
+
+const isPasswordOtpModalOpen = ref(false)
+const passwordOtpCode = ref('')
+const passwordOtpMaskedEmail = ref('')
+const passwordOtpError = ref('')
+const passwordOtpDevHint = ref('')
+const isConfirmingPasswordOtp = ref(false)
+const isResendingPasswordOtp = ref(false)
+const passwordOtpCooldownTrigger = ref(0)
+const passwordOtpCooldownSeconds = ref(45)
+
+const handleConfirmPasswordOtp = async (otp: string) => {
+  if (isConfirmingPasswordOtp.value) return
+  if (!/^\d{6}$/.test(otp)) {
+    passwordOtpError.value = 'Vui lòng nhập đủ mã OTP gồm 6 chữ số.'
+    return
+  }
+  isConfirmingPasswordOtp.value = true
+  passwordOtpError.value = ''
+  try {
+    await changePasswordApi(currentPassword.value, newPassword.value, otp)
+    isPasswordOtpModalOpen.value = false
+    passwordOtpCode.value = ''
+    currentPassword.value = ''
+    newPassword.value = ''
+    confirmPassword.value = ''
+    authStore.updateUser({
+      password_changed_at: new Date().toISOString(),
+      daysSincePasswordChange: 0,
+      passwordExpiredWarning: false,
+      weakPasswordWarning: false,
+      weakPasswordIssues: [],
+    })
+    showToast('success', 'Thành công', 'Xác thực OTP và đổi mật khẩu thành công!')
+  } catch (error: any) {
+    passwordOtpError.value = error.message || 'Mã OTP không chính xác hoặc đã hết hạn.'
+  } finally {
+    isConfirmingPasswordOtp.value = false
+  }
+}
+
+const handleResendPasswordOtp = async () => {
+  if (isResendingPasswordOtp.value) return
+  isResendingPasswordOtp.value = true
+  passwordOtpError.value = ''
+  try {
+    const res = await sendChangePasswordOtpApi(currentPassword.value, newPassword.value)
+    passwordOtpMaskedEmail.value = res.maskedEmail || email.value
+    passwordOtpDevHint.value = res.devOtp || ''
+    passwordOtpCooldownSeconds.value = res.resendCooldownSeconds || 45
+    passwordOtpCooldownTrigger.value += 1
+    showToast('info', 'Đã gửi lại mã OTP', res.message || 'Vui lòng kiểm tra email của bạn.')
+  } catch (error: any) {
+    passwordOtpError.value = error.message || 'Không thể gửi lại mã OTP.'
+  } finally {
+    isResendingPasswordOtp.value = false
   }
 }
 </script>

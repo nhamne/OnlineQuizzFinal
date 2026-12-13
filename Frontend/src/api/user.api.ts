@@ -83,13 +83,31 @@ export const updateProfileApi = async (
   return result.data
 }
 
+export const sendChangePasswordOtpApi = async (
+  currentPassword: string,
+  newPassword: string,
+): Promise<{
+  message: string
+  maskedEmail: string
+  expiresInSeconds: number
+  resendCooldownSeconds: number
+  devOtp?: string
+}> => {
+  const response = await fetchWithAuth(`${API_USER_BASE}/me/password/send-otp`, {
+    method: 'POST',
+    body: JSON.stringify({ currentPassword, newPassword }),
+  })
+  return parseUserResponse(response, 'Không thể gửi mã OTP xác nhận đổi mật khẩu')
+}
+
 export const changePasswordApi = async (
   currentPassword: string,
   newPassword: string,
+  otp: string,
 ): Promise<void> => {
   const response = await fetchWithAuth(`${API_USER_BASE}/me/password`, {
     method: 'PUT',
-    body: JSON.stringify({ currentPassword, newPassword }),
+    body: JSON.stringify({ currentPassword, newPassword, otp }),
   })
   await parseUserResponse(response, 'Đổi mật khẩu thất bại')
 }

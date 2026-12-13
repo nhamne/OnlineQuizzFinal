@@ -9,6 +9,8 @@ const {
   normalizeAndValidateVNPhone,
   validateNamePart,
 } = require("../helpers/inputValidation");
+const { assertDeliverableEmail } = require("../helpers/emailValidator");
+const emailOtpService = require("./emailOtp.service");
 const { detectImageMime } = require("../helpers/fileSignature");
 const { inspectAndSanitizeImageBuffer } = require("../helpers/deepFileValidator");
 const { scanUploadedBuffer } = require("./malwareScan.service");
@@ -124,6 +126,7 @@ const updateProfile = async (userId, payload) => {
   }
 
   if (email !== existing.email) {
+    await assertDeliverableEmail(email, "Email");
     const dupEmail = await prisma.users.findUnique({ where: { email } });
     if (dupEmail && dupEmail.id !== id) {
       throw new ApiError(400, "Email này đã được sử dụng bởi tài khoản khác");
@@ -152,7 +155,7 @@ const updateProfile = async (userId, payload) => {
   return formatProfile(updated);
 };
 
-const changePassword = async (userId, currentPassword, newPassword) => {
+const sendChangePasswordOtp = async (userId, currentPassword, newPassword) => {
   const id = Number(userId);
   if (!currentPassword || !newPassword) {
     throw new ApiError(400, "Vui lòng nhập mật khẩu hiện tại và mật khẩu mới");
@@ -170,6 +173,45 @@ const changePassword = async (userId, currentPassword, newPassword) => {
 
   await assertPasswordNotReused(user, newPassword);
 
+  const recipientName =
+    [user.last_name, user.first_name].filter(Boolean).join(" ").trim() || user.email;
+  const otpInfo = await emailOtpService.issueEmailOtp({
+    purpose: "change_password",
+    email: user.email,
+    recipientName,
+  });
+
+  return {
+    message: `Đã gửi mã xác nhận OTP 6 chữ số tới ${otpInfo.maskedEmail} (hiệu lực 5 phút).`,
+    ...otpInfo,
+  };
+};
+
+const changePassword = async (userId, currentPassword, newPassword, otp) => {
+  const id = Number(userId);
+  if (!currentPassword || !newPassword) {
+    throw new ApiError(400, "Vui lòng nhập mật khẩu hiện tại và mật khẩu mới");
+  }
+
+  const user = await prisma.users.findUnique({ where: { id } });
+  if (!user) throw new ApiError(404, "Không tìm thấy người dùng");
+
+  validatePasswordByRole(newPassword, user.role);
+
+  const isMatch = await bcrypt.compare(String(currentPassword), user.password);
+  if (!isMatch) {
+    throw new ApiError(400, "Mật khẩu hiện tại không chính xác");
+  }
+
+  await assertPasswordNotReused(user, newPassword);
+
+  await emailOtpService.verifyEmailOtp({
+    purpose: "change_password",
+    email: user.email,
+    otp,
+    consume: true,
+  });
+
   const hashedPassword = await bcrypt.hash(String(newPassword), 10);
   await prisma.$transaction(async (tx) => {
     await recordPasswordHistoryTx(tx, id, user.password);
@@ -184,7 +226,7 @@ const changePassword = async (userId, currentPassword, newPassword) => {
   });
 
   setPasswordCompliance(id, false, []);
-  return { message: "Đổi mật khẩu thành công!", email: user.email, role: user.role };
+  return { message: "Xác thực OTP và đổi mật khẩu thành công!", email: user.email, role: user.role };
 };
 
 const updateUserMedia = async (userId, type, imageData, req = null) => {
@@ -327,6 +369,7 @@ const updateUserMedia = async (userId, type, imageData, req = null) => {
 module.exports = {
   getProfile,
   updateProfile,
+  sendChangePasswordOtp,
   changePassword,
   updateUserMedia,
 };

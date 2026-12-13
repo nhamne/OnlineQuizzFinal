@@ -24,7 +24,7 @@
 
     <!-- Step 1: Email + Password -->
     <form
-      v-if="!pending2FA"
+      v-if="!pending2FA && !pendingEmailOtp"
       @submit.prevent="handleAdminLogin"
       novalidate
       class="relative z-10 w-full max-w-[430px] xl:max-w-[460px] bg-white/95 backdrop-blur-md rounded-2xl p-6 sm:p-8 flex flex-col justify-center shadow-[0_20px_50px_rgba(15,23,42,0.10)] border border-white/80"
@@ -82,9 +82,9 @@
       </Button>
     </form>
 
-    <!-- Step 2: 2FA TOTP Verification -->
+    <!-- Step 2A: 2FA TOTP Verification -->
     <form
-      v-else
+      v-else-if="pending2FA"
       @submit.prevent="handleVerify2FA"
       class="relative z-10 w-full max-w-[430px] xl:max-w-[460px] bg-white/95 backdrop-blur-md rounded-2xl p-6 sm:p-8 flex flex-col justify-center shadow-[0_20px_50px_rgba(15,23,42,0.10)] border border-white/80 gap-4"
     >
@@ -136,11 +136,88 @@
         </Button>
       </div>
     </form>
+
+    <!-- Step 2B: Email OTP Verification (khi tài khoản Admin chưa bật Authenticator 2FA) -->
+    <form
+      v-else-if="pendingEmailOtp"
+      @submit.prevent="handleVerifyEmailOtp"
+      class="relative z-10 w-full max-w-[430px] xl:max-w-[460px] bg-white/95 backdrop-blur-md rounded-2xl p-6 sm:p-8 flex flex-col justify-center shadow-[0_20px_50px_rgba(15,23,42,0.10)] border border-white/80 gap-4"
+    >
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+          <Icon name="mail" size="24" />
+        </div>
+        <div class="min-w-0">
+          <div class="text-lg sm:text-xl font-bold text-slate-900">Xác thực Email OTP</div>
+          <div class="text-xs text-slate-500 truncate">{{ pendingEmailOtp.maskedEmail }}</div>
+        </div>
+      </div>
+
+      <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+        Mã xác thực gồm 6 chữ số đã được gửi tới email quản trị của bạn (hiệu lực <strong>5 phút</strong>). Vui lòng nhập mã để hoàn tất đăng nhập.
+      </p>
+
+      <div
+        v-if="adminDevOtp"
+        class="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800"
+      >
+        Chế độ phát triển (local): Mã OTP là <strong class="font-mono tracking-widest">{{ adminDevOtp }}</strong>
+      </div>
+
+      <div>
+        <label class="text-xs font-semibold uppercase tracking-wider text-slate-600 block mb-1.5">
+          Mã OTP 6 chữ số
+        </label>
+        <input
+          v-model="emailOtpCode"
+          @input="emailOtpCode = emailOtpCode.replace(/\D/g, '').slice(0, 6)"
+          type="text"
+          inputmode="numeric"
+          maxlength="6"
+          autocomplete="one-time-code"
+          placeholder="000000"
+          class="w-full px-3 sm:px-4 py-3 text-center text-xl sm:text-2xl font-bold tracking-[0.35em] sm:tracking-[0.45em] border border-slate-300 rounded-xl outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 tabular-nums"
+        />
+      </div>
+
+      <div class="flex items-center justify-between text-xs text-slate-500">
+        <span>Chưa nhận được mã?</span>
+        <button
+          type="button"
+          :disabled="resendCooldown > 0 || isResendingOtp || isSubmitting"
+          @click="handleResendAdminOtp"
+          class="font-semibold text-primary hover:underline disabled:text-slate-400 disabled:no-underline cursor-pointer"
+        >
+          <template v-if="isResendingOtp">Đang gửi lại...</template>
+          <template v-else-if="resendCooldown > 0">Gửi lại sau {{ resendCooldown }}s</template>
+          <template v-else>Gửi lại mã OTP</template>
+        </button>
+      </div>
+
+      <div class="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3 mt-1">
+        <Button
+          type="button"
+          variant="secondary"
+          class="w-full sm:flex-1"
+          @click="cancelEmailOtp"
+        >
+          Quay lại
+        </Button>
+        <Button
+          type="submit"
+          variant="primary"
+          :disabled="isSubmitting || emailOtpCode.trim().length !== 6"
+          class="w-full sm:flex-1"
+        >
+          {{ isSubmitting ? 'Đang xác thực...' : 'Xác nhận' }}
+        </Button>
+      </div>
+    </form>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import bgAdminLogin from '@/assets/images/bg-admin-login-2.png'
 import Input from '@/components/custom/Input.vue'
@@ -151,7 +228,13 @@ import TurnstileWidget from '@/components/custom/TurnstileWidget.vue'
 import { isTurnstileEnabled } from '@/utils/turnstile'
 import { validateEmailFormat } from '@/utils/inputValidation'
 import { useLockoutCountdown } from '@/utils/lockoutCountdown'
-import { loginApi, logoutApi, verifyAdmin2FALoginApi } from '@/api/auth.api'
+import {
+  loginApi,
+  logoutApi,
+  resendLoginEmailOtpApi,
+  verifyAdmin2FALoginApi,
+  verifyLoginEmailOtpApi,
+} from '@/api/auth.api'
 import { useAuthStore } from '@/stores/authStore'
 
 const router = useRouter()
@@ -161,6 +244,37 @@ const email = ref('')
 const password = ref('')
 const otpCode = ref('')
 const pending2FA = ref<{ tempToken: string; email: string } | null>(null)
+const pendingEmailOtp = ref<{ tempToken: string; email: string; maskedEmail: string } | null>(null)
+const emailOtpCode = ref('')
+const adminDevOtp = ref('')
+const resendCooldown = ref(0)
+const isResendingOtp = ref(false)
+let resendTimer: ReturnType<typeof setInterval> | null = null
+
+const stopResendTimer = () => {
+  if (resendTimer) {
+    clearInterval(resendTimer)
+    resendTimer = null
+  }
+}
+
+const startResendCooldown = (seconds = 45) => {
+  stopResendTimer()
+  resendCooldown.value = Math.max(0, Math.ceil(seconds))
+  if (resendCooldown.value <= 0) return
+  resendTimer = setInterval(() => {
+    if (resendCooldown.value <= 1) {
+      resendCooldown.value = 0
+      stopResendTimer()
+    } else {
+      resendCooldown.value -= 1
+    }
+  }, 1000)
+}
+
+onUnmounted(() => {
+  stopResendTimer()
+})
 const isSubmitting = ref(false)
 const adminCaptchaToken = ref('')
 const adminTurnstileRef = ref<{ reset: () => void } | null>(null)
@@ -191,6 +305,15 @@ const cancel2FA = () => {
   adminCaptchaToken.value = ''
 }
 
+const cancelEmailOtp = () => {
+  pendingEmailOtp.value = null
+  emailOtpCode.value = ''
+  adminDevOtp.value = ''
+  stopResendTimer()
+  resendCooldown.value = 0
+  adminCaptchaToken.value = ''
+}
+
 const handleAdminLogin = async () => {
   if (lockout.isLocked.value) return
   const emailError = validateEmailFormat(email.value)
@@ -217,9 +340,32 @@ const handleAdminLogin = async () => {
       adminCaptchaToken.value || undefined,
     )
     if (result.requires2FA && result.tempToken) {
+      if (result.role && result.role !== 'admin') {
+        showToast('error', 'Không có quyền truy cập', 'Tài khoản này không phải quản trị viên!')
+        adminTurnstileRef.value?.reset()
+        return
+      }
       pending2FA.value = { tempToken: result.tempToken, email: result.email || email.value.trim() }
       otpCode.value = ''
       showToast('info', 'Yêu cầu xác thực 2FA', 'Vui lòng nhập mã 6 chữ số từ Google Authenticator.')
+      return
+    }
+
+    if (result.requiresEmailOtp && result.tempToken) {
+      if (result.role && result.role !== 'admin') {
+        showToast('error', 'Không có quyền truy cập', 'Tài khoản này không phải quản trị viên!')
+        adminTurnstileRef.value?.reset()
+        return
+      }
+      pendingEmailOtp.value = {
+        tempToken: result.tempToken,
+        email: result.email || email.value.trim(),
+        maskedEmail: result.maskedEmail || result.email || email.value.trim(),
+      }
+      emailOtpCode.value = ''
+      adminDevOtp.value = result.devOtp || ''
+      startResendCooldown(result.resendCooldownSeconds || 45)
+      showToast('info', 'Đã gửi mã OTP', result.message || 'Vui lòng kiểm tra email quản trị để lấy mã OTP.')
       return
     }
 
@@ -268,6 +414,62 @@ const handleVerify2FA = async () => {
     showToast('error', 'Xác thực thất bại', error.message || 'Mã 2FA không chính xác')
   } finally {
     isSubmitting.value = false
+  }
+}
+
+const handleVerifyEmailOtp = async () => {
+  if (!pendingEmailOtp.value) return
+  const cleanCode = emailOtpCode.value.replace(/\s+/g, '')
+  if (!/^\d{6}$/.test(cleanCode)) {
+    showToast('warning', 'Mã không hợp lệ', 'Vui lòng nhập đủ mã OTP gồm 6 chữ số.')
+    return
+  }
+  if (isSubmitting.value) return
+
+  isSubmitting.value = true
+  try {
+    const result = await verifyLoginEmailOtpApi(pendingEmailOtp.value.tempToken, cleanCode)
+    const user = result.user
+    if (!user || user.role !== 'admin') {
+      try {
+        await logoutApi()
+      } catch {
+        // ignore
+      }
+      authStore.reset()
+      cancelEmailOtp()
+      showToast('error', 'Không có quyền truy cập', 'Tài khoản này không phải quản trị viên!')
+      return
+    }
+    stopResendTimer()
+    authStore.setAuth(user, result.token, true)
+    if (user.require2FASetup && !user.two_factor_enabled) {
+      router.push('/admin/profile?tab=security&force2fa=1')
+    } else {
+      router.push('/admin/dashboard')
+    }
+  } catch (error: any) {
+    showToast('error', 'Xác thực thất bại', error.message || 'Mã OTP không chính xác hoặc đã hết hạn')
+  } finally {
+    isSubmitting.value = false
+  }
+}
+
+const handleResendAdminOtp = async () => {
+  if (!pendingEmailOtp.value?.tempToken || isResendingOtp.value || resendCooldown.value > 0) return
+  isResendingOtp.value = true
+  try {
+    const res = await resendLoginEmailOtpApi(pendingEmailOtp.value.tempToken)
+    adminDevOtp.value = res.devOtp || ''
+    startResendCooldown(res.resendCooldownSeconds || 45)
+    showToast('info', 'Đã gửi lại mã OTP', res.message || 'Vui lòng kiểm tra email quản trị.')
+  } catch (error: any) {
+    showToast('warning', 'Không thể gửi lại', error.message || 'Vui lòng thử lại sau giây lát')
+    if (error?.retryAfterSeconds) {
+      startResendCooldown(error.retryAfterSeconds)
+    }
+  } finally {
+    isResendingOtp.value = false
   }
 }
 </script>

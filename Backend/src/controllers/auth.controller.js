@@ -30,11 +30,64 @@ const handleControllerError = (res, error) => {
   return res.status(500).json({ success: false, message: "Lỗi hệ thống" });
 };
 
+const sendRegisterOtp = async (req, res) => {
+  try {
+    const result = await authService.sendRegisterOtp(req.body);
+    writeAuditLog({
+      actorEmail: result.email,
+      actorRole: req.body?.role === "teacher" ? "teacher" : "student",
+      action: "register_otp_sent",
+      resource: "auth",
+      status: "info",
+      req,
+      detail: `Gửi mã OTP xác thực email đăng ký tới ${result.maskedEmail}`,
+    });
+    res.status(200).json({
+      success: true,
+      message: result.message,
+      otpToken: result.otpToken,
+      email: result.email,
+      maskedEmail: result.maskedEmail,
+      expiresInSeconds: result.expiresInSeconds,
+      resendCooldownSeconds: result.resendCooldownSeconds,
+      ...(result.devOtp ? { devOtp: result.devOtp } : {}),
+    });
+  } catch (error) {
+    handleControllerError(res, error);
+  }
+};
+
+const resendRegisterOtp = async (req, res) => {
+  try {
+    const result = await authService.resendRegisterOtp(req.body?.otpToken);
+    res.status(200).json({
+      success: true,
+      message: result.message,
+      maskedEmail: result.maskedEmail,
+      expiresInSeconds: result.expiresInSeconds,
+      resendCooldownSeconds: result.resendCooldownSeconds,
+      ...(result.devOtp ? { devOtp: result.devOtp } : {}),
+    });
+  } catch (error) {
+    handleControllerError(res, error);
+  }
+};
+
 //req = request (yêu cầu): đại diện cho luồng dữ liệu từ client gửi lên server
 const register = async (req, res) => {
   try {
-    await authService.register(req.body);
-    res.status(201).json({ success: true, message: "Đăng ký thành công" });
+    const created = await authService.register(req.body);
+    writeAuditLog({
+      userId: created.id,
+      actorEmail: created.email,
+      actorRole: created.role,
+      action: "register_success",
+      resource: "auth",
+      status: "success",
+      req,
+      detail: `Đăng ký tài khoản mới thành công sau khi xác thực OTP email (${created.role})`,
+    });
+    res.status(201).json({ success: true, message: "Xác thực email và đăng ký tài khoản thành công!" });
   } catch (error) {
     handleControllerError(res, error);
   }
@@ -65,6 +118,33 @@ const login = async (req, res) => {
         email: result.user.email,
         role: result.user.role,
         message: "Vui lòng nhập mã xác thực 6 chữ số từ Google Authenticator",
+      });
+    }
+
+    if (result.requiresEmailOtp) {
+      writeAuditLog({
+        userId: result.user.id,
+        actorEmail: result.user.email,
+        actorRole: result.user.role,
+        action: "login_email_otp_challenge",
+        resource: "auth",
+        status: "info",
+        req,
+        detail: `Đăng nhập (${result.user.role}) đúng mật khẩu, đã gửi mã OTP qua email ${result.maskedEmail}`,
+      });
+      return res.status(200).json({
+        success: true,
+        requiresEmailOtp: true,
+        tempToken: result.tempToken,
+        email: result.user.email,
+        maskedEmail: result.maskedEmail,
+        role: result.user.role,
+        expiresInSeconds: result.expiresInSeconds,
+        resendCooldownSeconds: result.resendCooldownSeconds,
+        ...(result.devOtp ? { devOtp: result.devOtp } : {}),
+        message: result.reusedExisting
+          ? `Mã OTP vừa được gửi tới ${result.maskedEmail} vẫn còn hiệu lực. Vui lòng kiểm tra hộp thư.`
+          : `Đã gửi mã xác thực OTP 6 chữ số tới ${result.maskedEmail} (hiệu lực 5 phút).`,
       });
     }
 
@@ -138,6 +218,63 @@ const verifyLogin2FA = async (req, res) => {
       req,
       detail: error instanceof ApiError ? error.message : "Xác thực 2FA thất bại",
     });
+    handleControllerError(res, error);
+  }
+};
+
+const verifyLoginEmailOtp = async (req, res) => {
+  try {
+    const { tempToken, otp } = req.body || {};
+    const result = await authService.verifyLoginEmailOtp(tempToken, otp);
+
+    res.cookie(
+      "refreshToken",
+      result.refreshToken,
+      buildRefreshCookieOptions(Boolean(result.rememberMe)),
+    );
+
+    writeAuditLog({
+      userId: result.user.id,
+      actorEmail: result.user.email,
+      actorRole: result.user.role,
+      action: "login_success",
+      resource: "auth",
+      status: "success",
+      req,
+      detail: `Đăng nhập thành công sau khi xác thực Email OTP (${result.user.role})`,
+    });
+
+    res.status(200).json({
+      success: true,
+      message: "Xác thực Email OTP thành công!",
+      token: result.accessToken,
+      user: result.user,
+    });
+  } catch (error) {
+    writeAuditLog({
+      action: "login_email_otp_failed",
+      resource: "auth",
+      status: "failed",
+      req,
+      detail: error instanceof ApiError ? error.message : "Xác thực Email OTP thất bại",
+    });
+    handleControllerError(res, error);
+  }
+};
+
+const resendLoginEmailOtp = async (req, res) => {
+  try {
+    const { tempToken } = req.body || {};
+    const result = await authService.resendLoginEmailOtp(tempToken);
+    res.status(200).json({
+      success: true,
+      message: result.message,
+      maskedEmail: result.maskedEmail,
+      expiresInSeconds: result.expiresInSeconds,
+      resendCooldownSeconds: result.resendCooldownSeconds,
+      ...(result.devOtp ? { devOtp: result.devOtp } : {}),
+    });
+  } catch (error) {
     handleControllerError(res, error);
   }
 };
@@ -293,9 +430,13 @@ const resetPassword = async (req, res) => {
 };
 
 module.exports = {
+  sendRegisterOtp,
+  resendRegisterOtp,
   register,
   login,
   verifyLogin2FA,
+  verifyLoginEmailOtp,
+  resendLoginEmailOtp,
   googleLogin,
   refresh,
   logout,

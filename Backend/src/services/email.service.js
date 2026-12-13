@@ -326,9 +326,107 @@ const sendNewSessionEmailsToStudents = async (students = [], sessionInfo = {}) =
   return { provider, total: validStudents.length, sent, failed, skipped: 0 };
 };
 
+const OTP_PURPOSE_CONFIG = {
+  register: {
+    subject: "[OnlineQuizz] Mã OTP xác thực đăng ký tài khoản",
+    heading: "Xác thực địa chỉ email đăng ký",
+    intro: "Bạn đang yêu cầu tạo tài khoản mới trên hệ thống thi trực tuyến OnlineQuizz.",
+    actionNote: "Nhập mã OTP dưới đây vào màn hình đăng ký để hoàn tất tạo tài khoản:",
+    warning: "Nếu bạn không thực hiện yêu cầu đăng ký này, hãy bỏ qua email này.",
+  },
+  login: {
+    subject: "[OnlineQuizz] Mã OTP xác thực đăng nhập",
+    heading: "Xác thực đăng nhập 2 lớp qua Email",
+    intro: "Hệ thống ghi nhận một yêu cầu đăng nhập vào tài khoản OnlineQuizz của bạn.",
+    actionNote: "Nhập mã OTP 6 chữ số bên dưới để hoàn tất đăng nhập:",
+    warning:
+      "Nếu không phải bạn vừa đăng nhập, hãy đổi mật khẩu ngay lập tức và KHÔNG chia sẻ mã này cho bất kỳ ai.",
+  },
+  change_password: {
+    subject: "[OnlineQuizz] Mã OTP xác nhận đổi mật khẩu",
+    heading: "Xác nhận thay đổi mật khẩu tài khoản",
+    intro: "Bạn vừa gửi yêu cầu cập nhật mật khẩu mới cho tài khoản OnlineQuizz.",
+    actionNote: "Nhập mã OTP dưới đây để xác nhận đổi mật khẩu:",
+    warning:
+      "Nếu bạn không yêu cầu đổi mật khẩu, tài khoản của bạn có thể đang bị người khác truy cập — hãy kiểm tra bảo mật ngay.",
+  },
+  forgot_password: {
+    subject: "[OnlineQuizz] Mã OTP đặt lại mật khẩu",
+    heading: "Khôi phục mật khẩu tài khoản",
+    intro: "Bạn vừa yêu cầu đặt lại mật khẩu trên hệ thống OnlineQuizz.",
+    actionNote: "Nhập mã OTP 6 chữ số bên dưới để thiết lập mật khẩu mới:",
+    warning: "Nếu bạn không yêu cầu đặt lại mật khẩu, vui lòng bỏ qua email này.",
+  },
+};
+
+const buildOtpEmailPayload = ({ recipientName, otp, purpose = "login", expiresMinutes = 5 }) => {
+  const cfg = OTP_PURPOSE_CONFIG[purpose] || OTP_PURPOSE_CONFIG.login;
+  const safeName = escapeHtml(recipientName || "bạn");
+  const safeOtp = escapeHtml(otp);
+  const safeMinutes = Math.max(1, Number(expiresMinutes) || 5);
+
+  const text = [
+    `Xin chào ${recipientName || "bạn"},`,
+    "",
+    cfg.intro,
+    cfg.actionNote,
+    "",
+    `MÃ OTP CỦA BẠN: ${otp}`,
+    `(Hiệu lực trong ${safeMinutes} phút — tuyệt đối không chia sẻ mã này cho bất kỳ ai)`,
+    "",
+    cfg.warning,
+    "",
+    "Trân trọng,",
+    "Hệ thống OnlineQuizz",
+  ].join("\n");
+
+  const html = `
+  <div style="margin:0;padding:24px 12px;background:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#0f172a;">
+    <div style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0;box-shadow:0 8px 24px rgba(15,23,42,0.06);">
+      <div style="background:linear-gradient(135deg,#0369a1,#1d4ed8);padding:20px 24px;color:#ffffff;">
+        <div style="font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;opacity:0.9;">OnlineQuizz Security</div>
+        <h1 style="margin:6px 0 0;font-size:19px;font-weight:700;line-height:1.3;">${escapeHtml(cfg.heading)}</h1>
+      </div>
+      <div style="padding:24px;">
+        <p style="margin:0 0 10px;font-size:14px;line-height:1.6;">Xin chào <strong>${safeName}</strong>,</p>
+        <p style="margin:0 0 10px;font-size:14px;line-height:1.6;color:#334155;">${escapeHtml(cfg.intro)}</p>
+        <p style="margin:0 0 18px;font-size:14px;line-height:1.6;color:#334155;">${escapeHtml(cfg.actionNote)}</p>
+        <div style="text-align:center;margin:0 0 18px;">
+          <div style="display:inline-block;padding:14px 28px;border-radius:14px;background:#eff6ff;border:2px dashed #3b82f6;font-size:30px;font-weight:800;letter-spacing:8px;color:#1e3a8a;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;">
+            ${safeOtp}
+          </div>
+          <div style="margin-top:8px;font-size:12px;color:#64748b;">
+            Mã có hiệu lực trong <strong>${safeMinutes} phút</strong> và chỉ sử dụng 1 lần.
+          </div>
+        </div>
+        <div style="padding:12px 14px;border-radius:12px;background:#fef2f2;border:1px solid #fecaca;font-size:12.5px;line-height:1.55;color:#991b1b;">
+          <strong>Lưu ý bảo mật:</strong> ${escapeHtml(cfg.warning)}
+        </div>
+      </div>
+      <div style="padding:14px 24px;background:#f8fafc;border-top:1px solid #e2e8f0;font-size:11.5px;color:#94a3b8;text-align:center;">
+        Email tự động từ Hệ thống thi trắc nghiệm trực tuyến OnlineQuizz — vui lòng không trả lời thư này.
+      </div>
+    </div>
+  </div>`;
+
+  return { subject: cfg.subject, html, text };
+};
+
+const sendOtpEmail = async ({ to, recipientName, otp, purpose = "login", expiresMinutes = 5 }) => {
+  const payload = buildOtpEmailPayload({ recipientName, otp, purpose, expiresMinutes });
+  return sendEmail({
+    to,
+    subject: payload.subject,
+    html: payload.html,
+    text: payload.text,
+  });
+};
+
 module.exports = {
   getConfiguredEmailProvider,
   sendEmail,
   buildNewSessionEmailPayload,
   sendNewSessionEmailsToStudents,
+  buildOtpEmailPayload,
+  sendOtpEmail,
 };

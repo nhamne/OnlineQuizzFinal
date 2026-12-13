@@ -259,6 +259,26 @@
         </div>
       </template>
     </Popup>
+    <!-- Popup Xác thực Email OTP khi đăng nhập -->
+    <EmailOtpModal
+      v-model="isEmailOtpModalOpen"
+      v-model:otp="loginEmailOtpCode"
+      title="Xác thực đăng nhập qua Email"
+      desc="Nhập mã OTP 6 chữ số đã được gửi tới email của bạn để hoàn tất đăng nhập."
+      acceptText="Xác nhận đăng nhập"
+      :email="pendingEmailOtp?.email || ''"
+      :maskedEmail="pendingEmailOtp?.maskedEmail || ''"
+      :errorMessage="loginEmailOtpError"
+      :devOtp="loginEmailDevOtp"
+      :isSubmitting="isVerifyingEmailOtp"
+      :isResending="isResendingEmailOtp"
+      :cooldownTrigger="loginOtpCooldownTrigger"
+      :cooldownSeconds="loginOtpCooldownSeconds"
+      @submit="handleVerifyLoginEmailOtp"
+      @resend="handleResendLoginEmailOtp"
+      @cancel="pendingEmailOtp = null"
+    />
+
     <!-- Popup Xác thực 2 lớp (2FA) cho tài khoản Giáo viên đã bật 2FA -->
     <Popup
       v-model="is2FAModalOpen"
@@ -309,6 +329,7 @@
 import Icon from '@/components/custom/Icon.vue'
 import Input from '@/components/custom/Input.vue'
 import PasswordStrengthMeter from '@/components/custom/PasswordStrengthMeter.vue'
+import EmailOtpModal from '@/components/custom/EmailOtpModal.vue'
 import Popup from '@/components/custom/Popup.vue'
 import TermsPolicyModal from '@/components/custom/TermsPolicyModal.vue'
 import ToastMessage from '@/components/custom/ToastMessage.vue'
@@ -324,8 +345,10 @@ import {
   forgotPasswordApi,
   googleLoginApi,
   loginApi,
+  resendLoginEmailOtpApi,
   resetPasswordApi,
   verifyAdmin2FALoginApi,
+  verifyLoginEmailOtpApi,
 } from '@/api/auth.api'
 import { useAuthStore } from '@/stores/authStore'
 
@@ -349,6 +372,16 @@ const pending2FA = ref<{ tempToken: string; email: string } | null>(null)
 const login2FACode = ref('')
 const login2FAError = ref('')
 const isVerifying2FA = ref(false)
+
+const isEmailOtpModalOpen = ref(false)
+const pendingEmailOtp = ref<{ tempToken: string; email: string; maskedEmail: string } | null>(null)
+const loginEmailOtpCode = ref('')
+const loginEmailOtpError = ref('')
+const loginEmailDevOtp = ref('')
+const isVerifyingEmailOtp = ref(false)
+const isResendingEmailOtp = ref(false)
+const loginOtpCooldownTrigger = ref(0)
+const loginOtpCooldownSeconds = ref(45)
 
 const toastState = ref({
   isOpen: false,
@@ -417,6 +450,29 @@ const handleLogin = async () => {
       login2FACode.value = ''
       login2FAError.value = ''
       is2FAModalOpen.value = true
+      loginTurnstileRef.value?.reset()
+      return
+    }
+
+    if (data.requiresEmailOtp && data.tempToken) {
+      if (currentRole && data.role && data.role !== currentRole.value) {
+        const roleName =
+          data.role === 'teacher' ? 'Giáo viên' : data.role === 'admin' ? 'Quản trị viên' : 'Học sinh'
+        throw new Error(`Tài khoản này là của ${roleName}. Vui lòng chuyển đúng tab`)
+      }
+      pendingEmailOtp.value = {
+        tempToken: data.tempToken,
+        email: data.email || email.value.trim(),
+        maskedEmail: data.maskedEmail || data.email || email.value.trim(),
+      }
+      loginEmailOtpCode.value = ''
+      loginEmailOtpError.value = ''
+      loginEmailDevOtp.value = data.devOtp || ''
+      loginOtpCooldownSeconds.value = data.resendCooldownSeconds || 45
+      loginOtpCooldownTrigger.value += 1
+      isEmailOtpModalOpen.value = true
+      loginTurnstileRef.value?.reset()
+      showToast('info', 'Đã gửi mã OTP', data.message || 'Vui lòng kiểm tra email để lấy mã OTP.')
       return
     }
 
@@ -448,6 +504,61 @@ const handleLogin = async () => {
     loginTurnstileRef.value?.reset()
   } finally {
     isLoading.value = false
+  }
+}
+
+const handleVerifyLoginEmailOtp = async (otp: string) => {
+  if (!pendingEmailOtp.value || isVerifyingEmailOtp.value) return
+  if (!/^\d{6}$/.test(otp)) {
+    loginEmailOtpError.value = 'Vui lòng nhập đủ mã OTP gồm 6 chữ số.'
+    return
+  }
+  isVerifyingEmailOtp.value = true
+  loginEmailOtpError.value = ''
+  try {
+    const res = await verifyLoginEmailOtpApi(pendingEmailOtp.value.tempToken, otp)
+    const emailToRemember = pendingEmailOtp.value.email || email.value
+    if (rememberMe.value && emailToRemember) {
+      localStorage.setItem('remembered_email', emailToRemember)
+    } else {
+      localStorage.removeItem('remembered_email')
+    }
+    isEmailOtpModalOpen.value = false
+    pendingEmailOtp.value = null
+    authStore.setAuth(res.user, res.token, rememberMe.value)
+    lockout.stop()
+    if (res.user.role === 'teacher') {
+      router.push('/teacher/dashboard')
+    } else if (res.user.role === 'admin') {
+      router.push('/admin/dashboard')
+    } else {
+      router.push('/student/dashboard')
+    }
+  } catch (err: any) {
+    loginEmailOtpError.value = err.message || 'Mã OTP không chính xác hoặc đã hết hạn.'
+  } finally {
+    isVerifyingEmailOtp.value = false
+  }
+}
+
+const handleResendLoginEmailOtp = async () => {
+  if (!pendingEmailOtp.value?.tempToken || isResendingEmailOtp.value) return
+  isResendingEmailOtp.value = true
+  loginEmailOtpError.value = ''
+  try {
+    const res = await resendLoginEmailOtpApi(pendingEmailOtp.value.tempToken)
+    loginEmailDevOtp.value = res.devOtp || ''
+    loginOtpCooldownSeconds.value = res.resendCooldownSeconds || 45
+    loginOtpCooldownTrigger.value += 1
+    showToast('info', 'Đã gửi lại mã OTP', res.message || 'Vui lòng kiểm tra hộp thư của bạn.')
+  } catch (err: any) {
+    loginEmailOtpError.value = err.message || 'Không thể gửi lại mã OTP.'
+    if (err?.retryAfterSeconds) {
+      loginOtpCooldownSeconds.value = err.retryAfterSeconds
+      loginOtpCooldownTrigger.value += 1
+    }
+  } finally {
+    isResendingEmailOtp.value = false
   }
 }
 

@@ -14,6 +14,7 @@ router.get("/me/notices", userController.getMyNotices);
 router.post("/me/notices/read", userController.markMyNoticesRead);
 router.put("/me", userController.updateProfile);
 router.put("/me/media", userController.updateMedia);
+router.post("/me/password/send-otp", userController.sendChangePasswordOtp);
 router.put("/me/password", userController.changePassword);
 router.get("/me/2fa/status", userController.getMy2FAStatus);
 router.post("/me/2fa/setup", userController.setupMy2FA);
