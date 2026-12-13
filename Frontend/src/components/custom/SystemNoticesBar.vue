@@ -203,7 +203,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import Icon from './Icon.vue'
 import {
@@ -295,10 +295,42 @@ const toggleBellDropdown = () => {
   }
 }
 
+const activeSystemAlerts = computed<SystemAutoAlertDto[]>(() => {
+  const user = authStore.user
+  return systemAlerts.value.filter((alert) => {
+    if (alert.id === 'auto-weak-password' && user?.weakPasswordWarning === false) {
+      return false
+    }
+    if (alert.id === 'auto-password-expired-90d' && user?.passwordExpiredWarning === false) {
+      return false
+    }
+    if (alert.id === 'auto-admin-2fa' && user?.two_factor_enabled === true) {
+      return false
+    }
+    return true
+  })
+})
+
+watch(
+  () => [
+    authStore.user?.weakPasswordWarning,
+    authStore.user?.passwordExpiredWarning,
+    authStore.user?.two_factor_enabled,
+  ],
+  ([weakWarn, expiredWarn, twoFactorEnabled]) => {
+    systemAlerts.value = systemAlerts.value.filter((alert) => {
+      if (alert.id === 'auto-weak-password' && weakWarn === false) return false
+      if (alert.id === 'auto-password-expired-90d' && expiredWarn === false) return false
+      if (alert.id === 'auto-admin-2fa' && twoFactorEnabled === true) return false
+      return true
+    })
+  },
+)
+
 const adminSystemNotices = computed<DisplayNotice[]>(() => {
   const list: DisplayNotice[] = []
 
-  for (const alert of systemAlerts.value) {
+  for (const alert of activeSystemAlerts.value) {
     list.push({
       uid: `sys:${alert.id}`,
       group: 'admin_system',
@@ -388,7 +420,7 @@ const hasUnreadPersonal = computed(() =>
 
 const unreadBadgeCount = computed(() => {
   const unreadPersonal = personalNotifications.value.filter((n) => !n.isRead).length
-  const activeSys = systemAlerts.value.length
+  const activeSys = activeSystemAlerts.value.length
   const unreadAnn = adminAnnouncements.value.filter((a) => !dismissedIds.value.has(`ann:${a.id}`)).length
   return unreadPersonal + activeSys + unreadAnn
 })
