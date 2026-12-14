@@ -26,6 +26,12 @@ const {
   recordPasswordHistoryTx,
 } = require("../helpers/passwordHistory");
 const accountLockout = require("./accountLockout.service");
+const {
+  hashRefreshToken,
+  verifyStoredRefreshToken,
+  encryptTwoFactorSecret,
+  decryptTwoFactorSecret,
+} = require("../helpers/sensitiveCrypto");
 
 const { JWT_SECRET, JWT_REFRESH_SECRET, REQUIRE_ADMIN_2FA } = require("../config/security");
 
@@ -336,7 +342,7 @@ const verifyLoginEmailOtp = async (tempToken, otp) => {
 
   await prisma.users.update({
     where: { id: user.id },
-    data: { refresh_token: refreshToken },
+    data: { refresh_token: hashRefreshToken(refreshToken) },
   });
 
   const complianceOverride =
@@ -434,9 +440,19 @@ const verifyAdminLogin2FA = async (tempToken, code) => {
     throw new ApiError(403, "Tài khoản đã bị khóa", "ACCOUNT_LOCKED");
   }
 
+  let totpSecret;
+  let needsSecretMigration = false;
+  try {
+    const decrypted = decryptTwoFactorSecret(user.two_factor_secret);
+    totpSecret = decrypted.plaintext;
+    needsSecretMigration = decrypted.needsMigration;
+  } catch {
+    throw new ApiError(500, "Không thể giải mã khóa bảo mật 2FA. Vui lòng liên hệ quản trị viên.");
+  }
+
   const verification = verifySync({
     token: cleanCode,
-    secret: user.two_factor_secret,
+    secret: totpSecret,
   });
   if (!verification?.valid) {
     throw new ApiError(400, "Mã xác thực 2FA không chính xác hoặc đã hết hạn");
@@ -448,7 +464,12 @@ const verifyAdminLogin2FA = async (tempToken, code) => {
 
   await prisma.users.update({
     where: { id: user.id },
-    data: { refresh_token: refreshToken },
+    data: {
+      refresh_token: hashRefreshToken(refreshToken),
+      ...(needsSecretMigration
+        ? { two_factor_secret: encryptTwoFactorSecret(totpSecret) }
+        : {}),
+    },
   });
 
   const complianceOverride =
@@ -513,7 +534,7 @@ const setupAdmin2FA = async (userId) => {
 
   await prisma.users.update({
     where: { id: user.id },
-    data: { two_factor_secret: secret },
+    data: { two_factor_secret: encryptTwoFactorSecret(secret) },
   });
 
   return {
@@ -535,14 +556,29 @@ const enableAdmin2FA = async (userId, code) => {
     throw new ApiError(400, "Vui lòng tạo mã QR thiết lập 2FA trước");
   }
 
-  const verification = verifySync({ token: cleanCode, secret: user.two_factor_secret });
+  let totpSecret;
+  let needsSecretMigration = false;
+  try {
+    const decrypted = decryptTwoFactorSecret(user.two_factor_secret);
+    totpSecret = decrypted.plaintext;
+    needsSecretMigration = decrypted.needsMigration;
+  } catch {
+    throw new ApiError(500, "Khóa thiết lập 2FA không hợp lệ. Vui lòng tạo lại mã QR 2FA mới.");
+  }
+
+  const verification = verifySync({ token: cleanCode, secret: totpSecret });
   if (!verification?.valid) {
     throw new ApiError(400, "Mã 6 chữ số không chính xác. Vui lòng kiểm tra lại Google Authenticator.");
   }
 
   await prisma.users.update({
     where: { id: user.id },
-    data: { two_factor_enabled: true },
+    data: {
+      two_factor_enabled: true,
+      ...(needsSecretMigration
+        ? { two_factor_secret: encryptTwoFactorSecret(totpSecret) }
+        : {}),
+    },
   });
 
   return { enabled: true, email: user.email, role: user.role };
@@ -569,7 +605,13 @@ const disableAdmin2FA = async (userId, currentPassword, code) => {
     if (!/^\d{6}$/.test(cleanCode)) {
       throw new ApiError(400, "Vui lòng nhập mã 6 chữ số từ Authenticator để tắt 2FA");
     }
-    const verification = verifySync({ token: cleanCode, secret: user.two_factor_secret });
+    let totpSecret;
+    try {
+      totpSecret = decryptTwoFactorSecret(user.two_factor_secret).plaintext;
+    } catch {
+      throw new ApiError(500, "Không thể giải mã khóa bảo mật 2FA.");
+    }
+    const verification = verifySync({ token: cleanCode, secret: totpSecret });
     if (!verification?.valid) {
       throw new ApiError(400, "Mã xác thực 2FA không chính xác");
     }
@@ -603,8 +645,15 @@ const refresh = async (refreshToken) => {
       "ACCOUNT_LOCKED",
     );
   }
-  if (!user || user.refresh_token !== refreshToken) {
+  const tokenCheck = verifyStoredRefreshToken(user?.refresh_token, refreshToken);
+  if (!user || !tokenCheck.valid) {
     throw new ApiError(403, "Refresh token đã bị thu hồi hoặc không còn hiệu lực");
+  }
+  if (tokenCheck.needsMigration) {
+    await prisma.users.update({
+      where: { id: user.id },
+      data: { refresh_token: hashRefreshToken(refreshToken) },
+    });
   }
 
   const accessToken = generateAccessToken(user);
@@ -643,8 +692,11 @@ const logout = async (refreshToken, onlyUserId = null) => {
     }
   }
 
+  const candidates = Array.from(
+    new Set([hashRefreshToken(refreshToken), refreshToken].filter(Boolean)),
+  );
   await prisma.users.updateMany({
-    where: { refresh_token: refreshToken },
+    where: { refresh_token: { in: candidates } },
     data: { refresh_token: null },
   });
   return { shouldClearCookie: true };
@@ -782,7 +834,7 @@ const googleLogin = async ({ accessToken, idToken, role, rememberMe = true }) =>
 
   await prisma.users.update({
     where: { id: user.id },
-    data: { refresh_token: jwtRefreshToken },
+    data: { refresh_token: hashRefreshToken(jwtRefreshToken) },
   });
 
   return {

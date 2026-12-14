@@ -18,8 +18,11 @@
 | **Cổng đăng nhập** | `/auth/login` | `/auth/login` | Cổng riêng `/auth/system-admin/login` |
 | **Thu hồi phiên sau đổi mật khẩu** | Tự động xóa `refresh_token` | Tự động xóa `refresh_token` | Tự động xóa `refresh_token` |
 
-- **Lưu trữ mật khẩu:** Băm 1 chiều bằng `bcrypt` (cost factor 10), tuyệt đối không lưu hoặc ghi log mật khẩu ở dạng rõ.
-- **Quản lý Secret Production:** `JWT_SECRET` và `JWT_REFRESH_SECRET` bắt buộc ≥ 32 ký tự ngẫu nhiên; máy chủ tự dừng khởi động (fail-fast) nếu thiếu hoặc yếu ở `NODE_ENV=production`.
+- **Lưu trữ mật khẩu & bí mật nhạy cảm trong CSDL (`Backend/src/helpers/sensitiveCrypto.js`):**
+  - Mật khẩu (`users.password`) & lịch sử 5 mật khẩu gần nhất (`password_histories`) được băm 1 chiều bằng `bcrypt` (cost factor 10).
+  - `users.refresh_token` được **băm 1 chiều bằng `HMAC-SHA256`** (so sánh `timingSafeEqual` chống timing attack) trước khi lưu vào DB, tránh chiếm phiên nếu lộ bản dump DB.
+  - `users.two_factor_secret` được **mã hóa 2 chiều có xác thực bằng `AES-256-GCM`** (IV ngẫu nhiên 12 bytes, Auth Tag 16 bytes, khóa 32-byte dẫn xuất tách biệt bằng `HKDF-SHA256` từ `DATA_ENCRYPTION_KEY`).
+- **Quản lý Secret Production:** `JWT_SECRET` và `JWT_REFRESH_SECRET` bắt buộc ≥ 32 ký tự ngẫu nhiên; hỗ trợ biến `DATA_ENCRYPTION_KEY` tách biệt cho mã hóa trường nhạy cảm trong DB; máy chủ tự dừng khởi động (fail-fast) nếu thiếu hoặc yếu ở `NODE_ENV=production`.
 
 ---
 

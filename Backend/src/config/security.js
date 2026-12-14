@@ -68,6 +68,10 @@ const parseAllowedCountries = () => {
 
 const JWT_SECRET = resolveJwtSecret("JWT_SECRET", "123123");
 const JWT_REFRESH_SECRET = resolveJwtSecret("JWT_REFRESH_SECRET", "refresh_123123");
+const DATA_ENCRYPTION_KEY =
+  typeof process.env.DATA_ENCRYPTION_KEY === "string"
+    ? process.env.DATA_ENCRYPTION_KEY.trim()
+    : "";
 const TRUST_PROXY_HOPS = parseTrustProxyHops();
 const REQUIRE_ADMIN_2FA = String(process.env.REQUIRE_ADMIN_2FA || "").trim().toLowerCase() === "true";
 const COOKIE_SAME_SITE = parseCookieSameSite();
@@ -86,6 +90,7 @@ module.exports = {
   isProduction,
   JWT_SECRET,
   JWT_REFRESH_SECRET,
+  DATA_ENCRYPTION_KEY,
   TRUST_PROXY_HOPS,
   REQUIRE_ADMIN_2FA,
   COOKIE_SAME_SITE,
