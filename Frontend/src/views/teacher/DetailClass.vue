@@ -110,33 +110,68 @@
       </div>
 
       <!-- Tab 1: Students -->
-      <div v-if="activeTab === 'students'" class="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-x-auto">
-        <div v-if="filteredStudents.length === 0" class="py-12 text-center text-sm text-gray-400">
-          {{ classDetail.students.length === 0 ? 'Chưa có học sinh nào tham gia lớp học này.' : 'Không tìm thấy học sinh phù hợp.' }}
+      <div v-if="activeTab === 'students'" class="flex flex-col gap-3">
+        <!-- Thanh thao tác hàng loạt khi đã chọn học sinh -->
+        <div
+          v-if="selectedStudentIds.length > 0"
+          class="px-4 py-2.5 rounded-2xl bg-blue-50 border border-blue-200 flex flex-wrap items-center justify-between gap-2.5"
+        >
+          <span class="text-xs sm:text-sm font-semibold text-blue-800">
+            Đã chọn <strong>{{ selectedStudentIds.length }}</strong> học sinh
+          </span>
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              @click="promptBulkRemoveStudents"
+              :disabled="isBulkRemoving"
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-red-600 hover:bg-red-700 text-white transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <Icon name="user-minus" size="14" />
+              <span>{{ isBulkRemoving ? 'Đang xóa...' : `Xóa khỏi lớp (${selectedStudentIds.length})` }}</span>
+            </button>
+            <button
+              type="button"
+              @click="selectedStudentIds = []"
+              class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors cursor-pointer"
+            >
+              Bỏ chọn
+            </button>
+          </div>
         </div>
-        <Table v-else :listTitle="titleTableStudent" :listBody="filteredStudents">
-          <template #action="{ item }">
-            <div class="flex items-center justify-end gap-1.5">
-              <button
-                type="button"
-                @click="router.push(`/teacher/students/${item.id}/knowledge-map`)"
-                class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-primary bg-primary/10 hover:bg-primary/20 transition-colors cursor-pointer whitespace-nowrap"
-                title="Xem bản đồ năng lực học sinh"
-              >
-                <Icon name="chart-trend" size="14" />
-                <span>Năng lực</span>
-              </button>
-              <button
-                type="button"
-                @click="promptRemoveStudent(item as TeacherClassStudentDto)"
-                class="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
-                title="Xóa khỏi lớp"
-              >
-                <Icon name="user-minus" size="18" />
-              </button>
-            </div>
-          </template>
-        </Table>
+
+        <div class="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-x-auto">
+          <div v-if="filteredStudents.length === 0" class="py-12 text-center text-sm text-gray-400">
+            {{ classDetail.students.length === 0 ? 'Chưa có học sinh nào tham gia lớp học này.' : 'Không tìm thấy học sinh phù hợp.' }}
+          </div>
+          <Table
+            v-else
+            v-model:selectedIds="selectedStudentIds"
+            :listTitle="titleTableStudent"
+            :listBody="filteredStudents"
+          >
+            <template #action="{ item }">
+              <div class="flex items-center justify-end gap-1.5">
+                <button
+                  type="button"
+                  @click="router.push(`/teacher/students/${item.id}/knowledge-map`)"
+                  class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-primary bg-primary/10 hover:bg-primary/20 transition-colors cursor-pointer whitespace-nowrap"
+                  title="Xem bản đồ năng lực học sinh"
+                >
+                  <Icon name="chart-trend" size="14" />
+                  <span>Năng lực</span>
+                </button>
+                <button
+                  type="button"
+                  @click="promptRemoveStudent(item as TeacherClassStudentDto)"
+                  class="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                  title="Xóa khỏi lớp"
+                >
+                  <Icon name="user-minus" size="18" />
+                </button>
+              </div>
+            </template>
+          </Table>
+        </div>
       </div>
 
       <!-- Tab 2: Sessions -->
@@ -173,8 +208,12 @@
     <PopupConfirm
       v-model="isOpenPopupConfirm"
       variant="warning"
-      title="Xóa học sinh khỏi lớp"
-      :message="`Bạn có chắc chắn muốn xóa học sinh &quot;${removingStudent?.name || ''}&quot; khỏi lớp học này không?`"
+      :title="isBulkRemoveMode ? 'Xóa nhiều học sinh khỏi lớp' : 'Xóa học sinh khỏi lớp'"
+      :message="
+        isBulkRemoveMode
+          ? `Bạn có chắc chắn muốn xóa ${selectedStudentIds.length} học sinh đã chọn khỏi lớp học này không?`
+          : `Bạn có chắc chắn muốn xóa học sinh &quot;${removingStudent?.name || ''}&quot; khỏi lớp học này không?`
+      "
       @confirm="confirmRemoveStudent"
     />
   </div>
@@ -205,6 +244,9 @@ const classDetail = ref<TeacherClassDetailDto | null>(null)
 const activeTab = ref<'students' | 'sessions'>('students')
 const searchQuery = ref('')
 const copied = ref(false)
+const selectedStudentIds = ref<number[]>([])
+const isBulkRemoveMode = ref(false)
+const isBulkRemoving = ref(false)
 
 const toastState = ref({
   isOpen: false,
@@ -249,6 +291,8 @@ const fetchClassDetail = async () => {
   loadError.value = ''
   try {
     classDetail.value = await getTeacherClassDetailApi(id)
+    const validIds = new Set((classDetail.value?.students || []).map((s) => s.id))
+    selectedStudentIds.value = selectedStudentIds.value.filter((sid) => validIds.has(sid))
   } catch (error: any) {
     loadError.value = error.message || 'Không thể tải chi tiết lớp học'
   } finally {
@@ -300,15 +344,57 @@ const isOpenPopupConfirm = ref(false)
 const removingStudent = ref<TeacherClassStudentDto | null>(null)
 
 const promptRemoveStudent = (student: TeacherClassStudentDto) => {
+  isBulkRemoveMode.value = false
   removingStudent.value = student
   isOpenPopupConfirm.value = true
 }
 
+const promptBulkRemoveStudents = () => {
+  if (selectedStudentIds.value.length === 0) return
+  isBulkRemoveMode.value = true
+  removingStudent.value = null
+  isOpenPopupConfirm.value = true
+}
+
 const confirmRemoveStudent = async () => {
-  if (!classDetail.value || !removingStudent.value) return
+  if (!classDetail.value) return
+  if (isBulkRemoveMode.value) {
+    if (selectedStudentIds.value.length === 0 || isBulkRemoving.value) return
+    isBulkRemoving.value = true
+    try {
+      const idsToRemove = [...selectedStudentIds.value]
+      const results = await Promise.allSettled(
+        idsToRemove.map((sid) => removeStudentFromClassApi(classDetail.value!.id, sid)),
+      )
+      const succeeded = results.filter((r) => r.status === 'fulfilled').length
+      const failed = results.length - succeeded
+      selectedStudentIds.value = []
+      isBulkRemoveMode.value = false
+      if (failed === 0) {
+        showToast('success', 'Đã xóa', `Đã xóa ${succeeded} học sinh khỏi lớp.`)
+      } else {
+        showToast(
+          'warning',
+          'Hoàn tất một phần',
+          `Đã xóa ${succeeded} học sinh, ${failed} học sinh không thể xóa.`,
+        )
+      }
+      await fetchClassDetail()
+    } catch (error: any) {
+      showToast('error', 'Xóa thất bại', error.message || 'Không thể xóa học sinh')
+    } finally {
+      isBulkRemoving.value = false
+    }
+    return
+  }
+
+  if (!removingStudent.value) return
   try {
     await removeStudentFromClassApi(classDetail.value.id, removingStudent.value.id)
     showToast('success', 'Đã xóa', `Đã xóa học sinh "${removingStudent.value.name}" khỏi lớp.`)
+    selectedStudentIds.value = selectedStudentIds.value.filter(
+      (sid) => sid !== removingStudent.value?.id,
+    )
     removingStudent.value = null
     await fetchClassDetail()
   } catch (error: any) {

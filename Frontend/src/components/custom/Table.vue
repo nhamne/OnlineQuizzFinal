@@ -72,51 +72,44 @@ const props = withDefaults(
     customClassBody?: string
     listBody?: TableData[]
     listTitle?: TableColumn[]
-    selectedIds?: number[]
   }>(),
   {
     listBody: () => [],
     listTitle: () => [],
-    selectedIds: () => [],
   },
 )
 
-const emit = defineEmits<{
-  'update:selectedIds': [ids: number[]]
-}>()
+const selectedIds = defineModel<number[]>('selectedIds', {
+  default: () => [],
+})
 
 const isAllSelected = computed(
   () =>
     props.listBody.length > 0 &&
-    props.listBody.every((item) => props.selectedIds.includes(item.id)),
+    props.listBody.every((item) => selectedIds.value.includes(item.id)),
 )
 
 const isSomeSelected = computed(
   () =>
-    props.listBody.some((item) => props.selectedIds.includes(item.id)) && !isAllSelected.value,
+    props.listBody.some((item) => selectedIds.value.includes(item.id)) && !isAllSelected.value,
 )
 
 const toggleSelectAll = () => {
   if (isAllSelected.value) {
     const visibleIds = new Set(props.listBody.map((item) => item.id))
-    emit(
-      'update:selectedIds',
-      props.selectedIds.filter((id) => !visibleIds.has(id)),
-    )
+    selectedIds.value = selectedIds.value.filter((id) => !visibleIds.has(id))
   } else {
-    const merged = Array.from(new Set([...props.selectedIds, ...props.listBody.map((i) => i.id)]))
-    emit('update:selectedIds', merged)
+    selectedIds.value = Array.from(
+      new Set([...selectedIds.value, ...props.listBody.map((i) => i.id)]),
+    )
   }
 }
 
 const toggleRow = (id: number) => {
-  if (props.selectedIds.includes(id)) {
-    emit(
-      'update:selectedIds',
-      props.selectedIds.filter((x) => x !== id),
-    )
+  if (selectedIds.value.includes(id)) {
+    selectedIds.value = selectedIds.value.filter((x) => x !== id)
   } else {
-    emit('update:selectedIds', [...props.selectedIds, id])
+    selectedIds.value = [...selectedIds.value, id]
   }
 }
 </script>
