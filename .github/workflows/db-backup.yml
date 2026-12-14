@@ -1,8 +1,7 @@
 name: Encrypted PostgreSQL Backup (3-2-1 Multi-Cloud)
 
 on:
-  # Được kích hoạt đúng giờ 02:00 sáng giờ Việt Nam (19:00 UTC) hằng ngày bởi Cloudflare Workers Cron Trigger
-  # (tránh trễ hàng đợi best-effort của GitHub Actions schedule) hoặc bấm chạy thủ công.
+  # 1. Kích hoạt chính xác 02:00 sáng giờ Việt Nam (19:00 UTC) bởi Cloudflare Workers Cron Trigger hoặc chạy thủ công
   workflow_dispatch:
     inputs:
       trigger_source:
@@ -10,9 +9,19 @@ on:
         required: false
         default: "manual"
         type: string
+  # 2. Lịch dự phòng gốc của GitHub Actions (02:17 sáng giờ VN = 19:17 UTC — phút lẻ tránh nghẽn đầu giờ)
+  # Tự động kiểm tra nếu hôm nay đã có bản sao lưu thành công (từ Cloudflare lúc 02:00) thì tự bỏ qua không chạy trùng;
+  # ngược lại tự động sao lưu để đảm bảo KHÔNG BAO GIỜ bị sót ngày nào.
+  schedule:
+    - cron: "17 19 * * *"
 
 permissions:
   contents: read
+  actions: read
+
+concurrency:
+  group: db-backup-production
+  cancel-in-progress: false
 
 jobs:
   backup:
@@ -20,28 +29,86 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Log backup trigger info
+      - name: Check if backup already succeeded today (schedule fallback guard)
+        id: dedup
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
         run: |
-          echo "Trigger source: ${{ inputs.trigger_source || 'manual' }}"
+          python3 - <<'PY'
+          import json, os, urllib.request
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+
+          out_path = os.environ["GITHUB_OUTPUT"]
+          vn_tz = ZoneInfo("Asia/Ho_Chi_Minh")
+          today_vn = datetime.now(vn_tz).date()
+          current_id = str(os.environ.get("CURRENT_RUN_ID", ""))
+          skip = False
+
+          try:
+            url = f"https://api.github.com/repos/{os.environ['REPO']}/actions/workflows/db-backup.yml/runs?status=success&per_page=10"
+            req = urllib.request.Request(
+              url,
+              headers={
+                "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+                "Accept": "application/vnd.github+json",
+                "User-Agent": "onlinequizz-backup-dedup",
+              },
+            )
+            with urllib.request.urlopen(req, timeout=15) as resp:
+              data = json.loads(resp.read().decode("utf-8"))
+            for run in data.get("workflow_runs", []):
+              if str(run.get("id", "")) == current_id:
+                continue
+              created = run.get("created_at")
+              if not created:
+                continue
+              dt_vn = datetime.fromisoformat(created.replace("Z", "+00:00")).astimezone(vn_tz)
+              if dt_vn.date() == today_vn:
+                print(
+                  f"Hôm nay ({today_vn}) đã có bản backup thành công (Run #{run.get('run_number')} lúc {dt_vn.strftime('%H:%M:%S GMT+7')}). Bỏ qua lịch dự phòng."
+                )
+                skip = True
+                break
+          except Exception as exc:
+            print(f"Cảnh báo: Không kiểm tra được lịch sử backup ({exc}) -> vẫn tiến hành sao lưu để an toàn.")
+            skip = False
+
+          with open(out_path, "a", encoding="utf-8") as f:
+            f.write(f"skip={'true' if skip else 'false'}\n")
+          PY
+
+      - name: Log backup trigger info
+        if: steps.dedup.outputs.skip != 'true'
+        run: |
+          echo "Event: ${{ github.event_name }}"
+          echo "Trigger source: ${{ inputs.trigger_source || github.event_name }}"
           echo "Vietnam time: $(TZ=Asia/Ho_Chi_Minh date '+%Y-%m-%d %H:%M:%S %Z')"
 
       - name: Checkout backup script
+        if: steps.dedup.outputs.skip != 'true'
         uses: actions/checkout@v4
         with:
           sparse-checkout: |
             Backend/scripts
 
       - name: Setup Node.js
+        if: steps.dedup.outputs.skip != 'true'
         uses: actions/setup-node@v4
         with:
           node-version: "22"
 
       - name: Install PostgreSQL client & OpenSSL
+        if: steps.dedup.outputs.skip != 'true'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq postgresql-client openssl
 
       - name: Create encrypted PostgreSQL backup
+        if: steps.dedup.outputs.skip != 'true'
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
@@ -76,6 +143,7 @@ jobs:
           ls -lh "$OUT_FILE"
 
       - name: Upload encrypted backup artifact to GitHub (14-day retention)
+        if: steps.dedup.outputs.skip != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.BACKUP_NAME }}
@@ -84,6 +152,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload encrypted backup to Google Drive (30-backup retention)
+        if: steps.dedup.outputs.skip != 'true'
         env:
           BACKUP_FILE: ${{ env.BACKUP_FILE }}
           GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
@@ -94,5 +163,5 @@ jobs:
         run: node Backend/scripts/upload-gdrive-backup.js "$BACKUP_FILE"
 
       - name: Clean up temporary backup file
-        if: always()
+        if: always() && steps.dedup.outputs.skip != 'true'
         run: rm -rf /tmp/db-backups
