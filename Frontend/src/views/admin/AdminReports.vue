@@ -11,21 +11,28 @@
     </Teleport>
 
     <!-- Header -->
-    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-      <div>
+    <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+      <div class="min-w-0 max-w-xl">
         <h1 class="text-2xl sm:text-3xl font-bold text-primary-bg">Kiểm duyệt báo cáo học liệu</h1>
-        <p class="text-xs sm:text-sm text-gray-500 mt-0.5">
+        <p class="text-xs sm:text-sm text-gray-500 mt-1 leading-relaxed">
           Tiếp nhận và xử lý báo cáo vi phạm nội dung câu hỏi trên Kho chia sẻ từ Giáo viên. Để phát cảnh báo bảo mật / bảo trì tới người dùng, sử dụng mục Thông báo hệ thống.
         </p>
       </div>
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="flex items-center gap-2.5 shrink-0">
         <router-link
           to="/admin/announcements"
-          class="px-4 py-2.5 rounded-xl bg-primary hover:bg-secondary text-white text-xs sm:text-sm font-semibold transition-colors"
+          class="inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-primary hover:bg-secondary text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
         >
           Phát thông báo hệ thống
         </router-link>
-        <Button variant="secondary" icon="reload" @click="fetchReports">Tải lại</Button>
+        <Button
+          variant="secondary"
+          icon="reload"
+          custom-class="whitespace-nowrap shrink-0"
+          @click="fetchReports"
+        >
+          Tải lại
+        </Button>
       </div>
     </div>
 
